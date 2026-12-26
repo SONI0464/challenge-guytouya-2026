@@ -4,7 +4,9 @@ import {
   Lock, Shield, Target, Trophy, Unlock, Users, X,
 } from "lucide-react";
 import { initializeApp } from "firebase/app";
-import { getAuth, onAuthStateChanged, signInAnonymously } from "firebase/auth";
+import {
+  getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut,
+} from "firebase/auth";
 import { doc, FieldPath, getFirestore, onSnapshot, setDoc } from "firebase/firestore";
 import { buildTournament, CLUB_LOGO, PITCHES, scorerEntries, scorerTotal } from "./tournament";
 
@@ -26,7 +28,6 @@ const SPLASH_MS = 1000; // durée de l'écran sponsor (1000 = 1 seconde)
 const PUBLIC_HOSTS = ["challengeguytouya2027.vercel.app", "tournoi-fclr-2026.vercel.app"];
 const IS_TEST = !PUBLIC_HOSTS.includes(window.location.hostname);
 const DATA_ID = `challenge-touya-${EDITION}${IS_TEST ? "-test" : ""}`;
-const ADMIN_HASH = "1894fee5e28c06a513695c41db394e6cf1b324143147c193858c7c6bc343ab54";
 const RULES = ["https://i.imgur.com/aNrihQ7.png", "https://i.imgur.com/uMqvtLz.png"];
 
 const imgur = (id) => `https://i.imgur.com/${id}.png`;
@@ -68,11 +69,6 @@ input::-webkit-inner-spin-button{-webkit-appearance:none}
 .rail{animation:rail 45s linear infinite}.rail:hover{animation-play-state:paused}
 @keyframes rail{to{transform:translateX(-50%)}}
 @media (prefers-reduced-motion:reduce){.rail{animation:none}}`;
-
-const sha256 = async (text) => {
-  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
-  return [...new Uint8Array(bytes)].map((b) => b.toString(16).padStart(2, "0")).join("");
-};
 
 // --- ÉLÉMENTS COMMUNS ---
 const Btn = ({ kind = "main", className = "", ...props }) => (
@@ -442,23 +438,33 @@ const TeamEditor = ({ team, onSave }) => {
   );
 };
 
-const LoginModal = ({ onClose, onSuccess }) => {
+const LoginModal = ({ onClose }) => {
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [error, setError] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
-    if ((await sha256(code)) === ADMIN_HASH) onSuccess();
-    else setError(true);
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), code);
+      onClose();
+    } catch (err) {
+      setError(true);
+    }
   };
   return (
     <Modal title="Accès administrateur" onClose={onClose}>
       <form onSubmit={submit}>
-        <label className="block text-sm font-semibold">
-          Mot de passe
-          <input type="password" autoFocus value={code} onChange={(e) => { setCode(e.target.value); setError(false); }}
+        <label className="block text-sm font-semibold mb-3">
+          E-mail
+          <input type="email" autoComplete="username" autoFocus value={email} onChange={(e) => { setEmail(e.target.value); setError(false); }}
             className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2.5" />
         </label>
-        {error && <p className="text-red-700 text-sm font-semibold mt-2">Mot de passe incorrect.</p>}
+        <label className="block text-sm font-semibold">
+          Mot de passe
+          <input type="password" autoComplete="current-password" value={code} onChange={(e) => { setCode(e.target.value); setError(false); }}
+            className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2.5" />
+        </label>
+        {error && <p className="text-red-700 text-sm font-semibold mt-2">Connexion refusée : vérifiez l'e-mail et le mot de passe.</p>}
         <div className="flex justify-end gap-3 mt-5">
           <Btn kind="light" type="button" onClick={onClose}>Annuler</Btn>
           <Btn type="submit">Se connecter</Btn>
@@ -468,9 +474,11 @@ const LoginModal = ({ onClose, onSuccess }) => {
   );
 };
 
+const leaveAdmin = () => signOut(auth).then(() => signInAnonymously(auth));
+
 // --- UNE CATÉGORIE ---
 // Ce composant est recréé à chaque changement de catégorie : aucune donnée n'est partagée.
-const Tournament = ({ id, user, isAdmin, setIsAdmin, onLeave, onSwitch, onSponsor }) => {
+const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
   const [data, setData] = useState(null);
   const [failed, setFailed] = useState("");
   const [saving, setSaving] = useState(false);
@@ -549,7 +557,7 @@ const Tournament = ({ id, user, isAdmin, setIsAdmin, onLeave, onSwitch, onSponso
               <span className="hidden sm:flex items-center gap-1.5 text-sm">
                 {saving ? <Loader2 size={16} className="animate-spin" /> : <Cloud size={16} />} {saving ? "Envoi" : "En ligne"}
               </span>
-              <button onClick={() => (isAdmin ? setIsAdmin(false) : setLogin(true))}
+              <button onClick={() => (isAdmin ? leaveAdmin() : setLogin(true))}
                 aria-label={isAdmin ? "Quitter le mode admin" : "Accès administrateur"}
                 className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${isAdmin ? "bg-white t-bar" : "bg-black/20"}`}>
                 {isAdmin ? <Unlock size={16} /> : <Lock size={16} />}
@@ -668,7 +676,7 @@ const Tournament = ({ id, user, isAdmin, setIsAdmin, onLeave, onSwitch, onSponso
         )}
       </main>
 
-      {login && <LoginModal onClose={() => setLogin(false)} onSuccess={() => { setIsAdmin(true); setLogin(false); }} />}
+      {login && <LoginModal onClose={() => setLogin(false)} />}
       {reset && (
         <Modal title={`Effacer tous les scores ${id} ?`} onClose={() => setReset(false)}>
           <p className="text-slate-700 mb-5">Tous les scores et buteurs de la catégorie {id} seront perdus.</p>
@@ -727,11 +735,15 @@ const Home = ({ onSelect, onSponsor }) => (
 export default function App() {
   const [category, setCategory] = useState(null);
   const [user, setUser] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
+  // Admin = connecté avec un vrai compte. Les règles Firestore vérifient ce compte.
+  const isAdmin = Boolean(user && !user.isAnonymous);
   const [sponsor, setSponsor] = useState(null);
 
   useEffect(() => {
-    signInAnonymously(auth).catch((e) => console.error("Connexion :", e));
+    auth
+      .authStateReady()
+      .then(() => auth.currentUser || signInAnonymously(auth))
+      .catch((e) => console.error("Connexion :", e));
     return onAuthStateChanged(auth, setUser);
   }, []);
   useEffect(() => {
@@ -743,7 +755,7 @@ export default function App() {
     <>
       <style>{CSS}</style>
       {category ? (
-        <Tournament key={category} id={category} user={user} isAdmin={isAdmin} setIsAdmin={setIsAdmin}
+        <Tournament key={category} id={category} user={user} isAdmin={isAdmin}
           onLeave={() => setCategory(null)} onSwitch={() => setCategory(category === "U11" ? "U13" : "U11")} onSponsor={setSponsor} />
       ) : (
         <Home onSelect={setCategory} onSponsor={setSponsor} />
