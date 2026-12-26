@@ -10,6 +10,7 @@ import {
 import { doc, FieldPath, getFirestore, onSnapshot, setDoc } from "firebase/firestore";
 import { buildTournament, CLUB_LOGO, PITCHES, scorerEntries, scorerTotal } from "./tournament";
 import { Confetti, GoalBanner, HeroMatch, Num, useFlip, useGoals, useReveal } from "./motion";
+import { Band, Bar, Form, formOf, LIVE_CSS, nextMatches, useEntrances } from "./live";
 
 const app = initializeApp({
   apiKey: "AIzaSyBu7CLCQKuXHpidQmeTsPC4ms7xOJxEA8Y",
@@ -222,16 +223,16 @@ const ScoreInput = ({ value, label, small, onSave }) => {
   );
 };
 
-const Side = ({ team, text, winner }) => (
-  <div className="flex-1 min-w-0 flex flex-col items-center gap-1.5 text-center">
-    {team ? <Logo team={team} size={44} /> : <span className="h-11 w-11 rounded-full border-2 border-dashed border-slate-300" />}
+const Side = ({ team, text, winner, from }) => (
+  <div data-in={from} className="flex-1 min-w-0 flex flex-col items-center gap-1.5 text-center">
+    {team ? <Logo team={team} size={56} /> : <span className="h-14 w-14 rounded-full border-2 border-dashed border-slate-300" />}
     <span className={`text-sm leading-tight ${team ? (winner ? "font-bold" : "font-semibold") : "text-slate-600"}`}>
       {team ? team.name : text}
     </span>
   </div>
 );
 
-const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime }) => {
+const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime, next }) => {
   const [open, setOpen] = useState(false);
   const [time, setTime] = useState(m.time);
   useEffect(() => setTime(m.time), [m.time]);
@@ -244,8 +245,11 @@ const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime }) => {
       h: m.h, a: m.a, hp: m.hp, ap: m.ap, hs: m.hs, as: m.as, ...patch,
     });
   const pitchLogo = PITCH_LOGOS[PITCHES.indexOf(m.pitch)];
+  const soon = next?.has(m.id);
+  const lean = m.played && m.winnerId ? (m.winnerId === m.homeId ? "to right" : "to left") : null;
   return (
-    <article data-r="" className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
+    <article data-r="" className={`lift bg-white rounded-2xl border overflow-hidden ${soon ? "border-[#8007C7]" : "border-[#ECE4F1]"}`}
+      style={lean ? { backgroundImage: `linear-gradient(${lean}, var(--soft), #fff 46%)` } : undefined}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3.5 text-sm">
         {isAdmin ? (
           <input aria-label="Heure du match" value={time} onChange={(e) => setTime(e.target.value)}
@@ -255,6 +259,7 @@ const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime }) => {
           !hideTime && <span className="d n text-base">{m.time}</span>
         )}
         <span className="font-semibold t-bar b-soft rounded-full px-2.5 py-0.5">{m.pool ? `Poule ${m.pool}` : m.label}</span>
+        {soon && <span className="flex items-center gap-2 font-semibold t-dark"><span className="dot w-2 h-2 rounded-full bg-[#8007C7]" /> À suivre</span>}
         <span className="ml-auto flex items-center gap-1.5 font-medium text-slate-600">
           {isAdmin ? (
             <select aria-label="Terrain" value={m.pitch} onChange={(e) => saveEdit(m.id, { pitch: e.target.value })}
@@ -270,8 +275,8 @@ const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime }) => {
         </span>
       </div>
       <div className="flex items-center gap-2 px-3 py-4">
-        <Side team={home} text={m.homeText} winner={m.winnerId === m.homeId} />
-        <div className="shrink-0 flex flex-col items-center gap-2">
+        <Side team={home} text={m.homeText} winner={m.winnerId === m.homeId} from="left" />
+        <div data-in="pop" data-d="3" className="shrink-0 flex flex-col items-center gap-2">
           {editable ? (
             <div className="flex gap-2">
               <ScoreInput value={m.h} label={`Score ${home.name}`} onSave={(h) => set({ h })} />
@@ -280,7 +285,7 @@ const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime }) => {
           ) : m.played ? (
             <span className="d n b-bar text-white rounded-xl px-4 py-2 text-3xl overflow-hidden"><Num value={m.h} /> - <Num value={m.a} /></span>
           ) : (
-            <span className="d text-base text-slate-500 px-4">VS</span>
+            <span className={`d text-2xl px-4 ${soon ? "beat t-bar" : "text-slate-500"}`}>VS</span>
           )}
           {m.knockout && m.draw && (
             <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
@@ -302,7 +307,7 @@ const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime }) => {
             </button>
           )}
         </div>
-        <Side team={away} text={m.awayText} winner={m.winnerId && m.winnerId === m.awayId} />
+        <Side team={away} text={m.awayText} winner={m.winnerId && m.winnerId === m.awayId} from="right" />
       </div>
       {editable && m.knockout && m.draw && !m.winnerId && (
         <p className="px-3 pb-3 text-center text-xs font-semibold text-red-700">
@@ -366,11 +371,12 @@ const TimeTable = ({ title, matches, ...props }) =>
   );
 
 // --- CLASSEMENTS ---
-const PoolTable = ({ pool, rows }) => {
+const PoolTable = ({ pool, rows, form }) => {
   const body = useRef(null);
   useFlip(body);
+  const top = Math.max(1, ...rows.map((x) => x.points));
   return (
-  <section data-r="" className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
+  <section data-r="" className="lift bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
     <header className={`${pool.league === "Ligue Europa" ? "b-second" : "b-bar"} text-white px-4 py-3 flex justify-between items-center gap-3`}>
       <h3 className="d text-lg">{pool.name}</h3>
       {pool.league && <span className="font-semibold text-sm">{pool.league}</span>}
@@ -391,14 +397,20 @@ const PoolTable = ({ pool, rows }) => {
             <tr key={t.id} data-flip={t.id} className="border-b border-slate-100 last:border-0 text-center">
               <td className="d text-base t-bar py-3 px-2">{i + 1}</td>
               <td className="px-2">
-                <span className="flex items-center gap-2 text-left font-semibold"><Logo team={t} size={28} />{t.name}</span>
+                <span className="flex items-center gap-3 text-left font-semibold py-2.5">
+                  <Logo team={t} size={38} />
+                  <span className="flex-1 min-w-0">
+                    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">{t.name} <Form list={form[t.id]} /></span>
+                    <Bar part={t.points / top} rank={i} />
+                  </span>
+                </span>
               </td>
               <td>{t.played}</td>
               <td className="hidden sm:table-cell">{t.won}</td>
               <td className="hidden sm:table-cell">{t.drawn}</td>
               <td className="hidden sm:table-cell">{t.lost}</td>
               <td>{t.diff > 0 ? "+" : ""}{t.diff}</td>
-              <td className="d text-base px-2"><Num value={t.points} /></td>
+              <td className="d text-xl t-dark px-2"><Num value={t.points} /></td>
             </tr>
           ))}
         </tbody>
@@ -412,7 +424,7 @@ const RankCard = ({ title, hint, icon, rows, empty, second, render }) => {
   const list = useRef(null);
   useFlip(list);
   return (
-  <section data-r="" className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
+  <section data-r="" className="lift bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
     <header className={`${second ? "b-second" : "b-bar"} text-white px-4 py-3`}>
       <h3 className="d text-lg flex items-center gap-2">{icon} {title}</h3>
       <p className="text-sm">{hint}</p>
@@ -422,14 +434,15 @@ const RankCard = ({ title, hint, icon, rows, empty, second, render }) => {
     ) : (
       <ol ref={list}>
         {rows.map((r) => {
-          const { key, team, name, detail, value, unit } = render(r);
+          const { key, team, name, detail, value, unit, bar } = render(r);
           return (
             <li key={key} data-flip={key} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 last:border-0 ${r.rank === 1 ? "b-soft" : ""}`}>
               <span className="d n w-7 text-xl t-bar">{r.rank}</span>
-              <Logo team={team} size={32} />
+              <Logo team={team} size={38} />
               <div className="flex-1 min-w-0">
                 <p className="font-semibold leading-tight">{name}</p>
                 {detail && <p className="text-sm text-slate-600">{detail}</p>}
+                {bar !== undefined && <Bar part={bar} rank={r.rank} />}
               </div>
               <p className="n text-right"><span className="d text-xl"><Num value={value} /></span> <span className="text-xs text-slate-600">{unit}</span></p>
             </li>
@@ -591,14 +604,20 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
     ...(isAdmin ? [["admin", "Admin", Users]] : []),
   ];
   const active = tab === "admin" && !isAdmin ? "pools" : tab;
-  const card = { teams: t.teams, isAdmin, save, saveEdit };
   const stage = (name) => t.matches.filter((m) => m.stage === name);
   const stages = [...new Set(t.matches.filter((m) => m.knockout).map((m) => m.stage))];
   const other = id === "U11" ? "U13" : "U11";
 
   const main = useRef(null);
   useReveal(main, [active], Boolean(data) && !splash);
+  useEntrances(main, [active], Boolean(data) && !splash);
+  const next = useMemo(() => new Set(nextMatches(t.matches).map((m) => m.id)), [t]);
   const goal = useGoals(t.matches, t.teams, Boolean(data));
+  const card = { teams: t.teams, isAdmin, save, saveEdit, next };
+  const heads = {
+    pools: ["Classement", `des poules ${id}`], matches: ["Matchs", `de poules ${id}`], finals: ["Phases", `finales ${id}`],
+    stats: ["Stats et", `buteurs ${id}`], rules: ["Règlement"], admin: [`Équipes ${id}`],
+  };
   // La pastille blanche glisse vers l'onglet choisi
   const nav = useRef(null);
   const [pill, setPill] = useState(null);
@@ -648,6 +667,8 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
         </div>
       </header>
 
+      {data && <Band key={`${active}-${Boolean(splash)}`} title={heads[active]} page={active} t={t} Logo={Logo} />}
+
       <main ref={main} className="max-w-5xl mx-auto px-4 pt-7">
         {isAdmin && (
           <p className="b-soft t-dark rounded-2xl px-4 py-3 mb-6 font-semibold flex flex-wrap items-center justify-between gap-2">
@@ -666,13 +687,13 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
                   <>
                     <Title>Phase 2 {id}</Title>
                     <div className="grid md:grid-cols-2 gap-5 mb-10">
-                      {t.cat.secondPools.map((p) => <PoolTable key={p.id} pool={p} rows={t.standings[p.id]} />)}
+                      {t.cat.secondPools.map((p) => <PoolTable key={p.id} pool={p} rows={t.standings[p.id]} form={formOf(t.matches, "Phase 2")} />)}
                     </div>
                   </>
                 )}
-                <Title>{t.cat.secondPools.length ? `Phase 1 ${id}` : `Classement des poules ${id}`}</Title>
+                {t.cat.secondPools.length > 0 && <Title>Phase 1 {id}</Title>}
                 <div className="grid md:grid-cols-2 gap-5">
-                  {t.cat.pools.map((p) => <PoolTable key={p.id} pool={p} rows={t.standings[p.id]} />)}
+                  {t.cat.pools.map((p) => <PoolTable key={p.id} pool={p} rows={t.standings[p.id]} form={formOf(t.matches, "Phase 1")} />)}
                 </div>
                 <p className="text-sm text-slate-600 mt-4">
                   Victoire 3 points, plus 1 point de bonus à partir de 3 buts d'écart. Nul 1 point.
@@ -682,14 +703,12 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
             )}
             {active === "matches" && (
               <>
-                <Title>Matchs de poules {id}</Title>
                 <TimeTable title="Phase 1" matches={stage("Phase 1")} {...card} />
                 <TimeTable title="Phase 2" matches={stage("Phase 2")} {...card} />
               </>
             )}
             {active === "finals" && (
               <>
-                <Title>Phases finales {id}</Title>
                 {t.ranking[0] && !splash && <Confetti />}
                 <FinalRanking ranking={t.ranking} teams={t.teams} />
                 {stages.map((s) => <MatchGroup key={s} title={s} matches={stage(s)} {...card} />)}
@@ -697,16 +716,15 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
             )}
             {active === "stats" && (
               <>
-                <Title>Stats et buteurs {id}</Title>
                 <div className="grid md:grid-cols-2 gap-5 items-start">
                   <div className="md:col-span-2">
                     <RankCard title="Classement des buteurs" hint="Tous les matchs, hors tirs au but et buts contre son camp"
                       icon={<Trophy size={22} />} rows={t.scorers} empty="Le classement s'affichera dès le premier buteur saisi."
-                      render={(r) => ({ key: r.key, team: r.team, name: `N° ${r.num}`, detail: r.team.name, value: r.goals, unit: r.goals > 1 ? "buts" : "but" })} />
+                      render={(r) => ({ key: r.key, team: r.team, name: `N° ${r.num}`, detail: r.team.name, value: r.goals, unit: r.goals > 1 ? "buts" : "but", bar: r.goals / t.scorers[0].goals })} />
                   </div>
                   <RankCard title="Meilleure attaque" hint="Le plus de buts marqués par match" icon={<Target size={22} />}
                     rows={t.attack} empty="Le classement s'affichera dès le premier score saisi."
-                    render={(r) => ({ key: r.id, team: r, name: r.name, detail: `${r.scored} en ${r.played} match${r.played > 1 ? "s" : ""}`, value: r.attack.toFixed(2).replace(".", ","), unit: "/ match" })} />
+                    render={(r) => ({ key: r.id, team: r, name: r.name, detail: `${r.scored} en ${r.played} match${r.played > 1 ? "s" : ""}`, value: r.attack.toFixed(2).replace(".", ","), unit: "/ match", bar: r.attack / (t.attack[0].attack || 1) })} />
                   <RankCard second title="Meilleure défense" hint="Le moins de buts encaissés par match" icon={<Shield size={22} />}
                     rows={t.defense} empty="Le classement s'affichera dès le premier score saisi."
                     render={(r) => ({ key: r.id, team: r, name: r.name, detail: `${r.conceded} en ${r.played} match${r.played > 1 ? "s" : ""}`, value: r.defense.toFixed(2).replace(".", ","), unit: "/ match" })} />
@@ -715,7 +733,6 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
             )}
             {active === "rules" && (
               <>
-                <Title>Règlement</Title>
                 <p className="text-slate-700 mb-4">Règlement de l'édition 2026. La version {EDITION} sera publiée ici.</p>
                 {RULES.map((src, i) => (
                   <img key={src} src={src} alt={`Règlement, page ${i + 1}`} referrerPolicy="no-referrer" className="w-full max-w-2xl mx-auto rounded-xl mb-4" />
@@ -724,7 +741,6 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
             )}
             {active === "admin" && (
               <>
-                <Title>Équipes {id}</Title>
                 <p className="text-slate-700 mb-4">
                   Changer un nom ne touche pas aux scores. Chaque équipe garde sa place dans le calendrier.
                 </p>
@@ -844,7 +860,7 @@ export default function App() {
 
   return (
     <>
-      <style>{CSS}</style>
+      <style>{CSS + LIVE_CSS}</style>
       {category ? (
         <Tournament key={category} id={category} user={user} isAdmin={isAdmin}
           onLeave={() => setCategory(null)} onSwitch={() => setCategory(category === "U11" ? "U13" : "U11")} onSponsor={setSponsor} />
