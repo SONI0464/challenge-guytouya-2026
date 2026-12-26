@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowRight, CalendarDays, ChevronLeft, Cloud, FileText, GitMerge, ListOrdered, Loader2,
   Lock, Shield, Target, Trophy, Unlock, Users, X,
@@ -9,6 +9,7 @@ import {
 } from "firebase/auth";
 import { doc, FieldPath, getFirestore, onSnapshot, setDoc } from "firebase/firestore";
 import { buildTournament, CLUB_LOGO, PITCHES, scorerEntries, scorerTotal } from "./tournament";
+import { Confetti, GoalBanner, HeroMatch, Num, useFlip, useGoals, useReveal } from "./motion";
 
 const app = initializeApp({
   apiKey: "AIzaSyBu7CLCQKuXHpidQmeTsPC4ms7xOJxEA8Y",
@@ -48,14 +49,13 @@ const SPONSORS = [
 ].map(([name, img, link]) => ({ name, img: imgur(img), link }));
 const PITCH_LOGOS = [0, 1, 3, 2].map((i) => SPONSORS[i].img);
 
-// Charte FC La Ribère : Violet Ribère, Violet vif, Aubergine
+// Charte FC La Ribère : Violet Ribère et Violet vif
 const RIBERE = "#590974";
 const VIF = "#8007C7";
-const AUBERGINE = "#2B0640";
 // Une couleur par catégorie, pour ne jamais les confondre
 const THEMES = {
   U11: { bar: VIF, dark: RIBERE, soft: "#F6ECFC", line: "#D9B3F0", second: RIBERE },
-  U13: { bar: AUBERGINE, dark: AUBERGINE, soft: "#F0EAF3", line: "#C3AFCE", second: RIBERE },
+  U13: { bar: RIBERE, dark: RIBERE, soft: "#F4E8F8", line: "#CFA3DE", second: VIF },
 };
 const INFOS = {
   U11: ["16 équipes", "Début à 9h00"],
@@ -66,18 +66,28 @@ const vars = (id) =>
 
 const CSS = `
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
-body{margin:0;background:#FBF9FC;color:#221029;font-family:Inter,system-ui,sans-serif}
+body{margin:0;background:#FBF9FC;color:#2A2A2E;font-family:Inter,system-ui,sans-serif}
 .d{font-weight:800;letter-spacing:-.025em}
 .n{font-variant-numeric:tabular-nums}
 .t-bar{color:var(--bar)}.t-dark{color:var(--dark)}.b-bar{background:var(--bar)}.b-second{background:var(--second)}.b-soft{background:var(--soft)}.b-dark{background:var(--dark)}.l{border-color:var(--line)}
 nav{scrollbar-width:none}nav::-webkit-scrollbar{display:none}
-.tile{transition:transform .18s ease-out}.tile:hover{transform:translateY(-3px)}
+.tile{transition:transform .35s cubic-bezier(.16,1,.3,1)}.tile:hover{transform:translateY(-6px) scale(1.02)}.tile:active{transform:scale(.96)}
+.go{transition:transform .35s cubic-bezier(.16,1,.3,1)}.tile:hover .go{transform:translateX(6px)}
+.pill{transition:transform .45s cubic-bezier(.16,1,.3,1),width .45s cubic-bezier(.16,1,.3,1)}
+.word{display:block;overflow:hidden;padding-bottom:.16em;margin-bottom:-.16em}.word>span{display:block;animation:word .9s cubic-bezier(.16,1,.3,1) both}
+.logo-in{animation:logo .9s cubic-bezier(.34,1.56,.64,1) both}
+.splash{animation:logo .5s cubic-bezier(.34,1.4,.64,1) both}
+.goal{animation:goal 4.2s both}.goal-ball{animation:kick 1.1s cubic-bezier(.16,1,.3,1) both}
+@keyframes word{from{transform:translateY(110%)}}
+@keyframes logo{from{transform:scale(.5) rotate(-25deg);opacity:0}}
+@keyframes goal{0%{transform:translateY(150%)}9%{transform:translateY(-10px)}13%,90%{transform:none;opacity:1}100%{transform:translateY(60%);opacity:0}}
+@keyframes kick{from{transform:translateX(420px) rotate(1080deg)}}
 button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid #D9B3F0;outline-offset:2px}
 input[type=number]{-moz-appearance:textfield;appearance:textfield}
 input::-webkit-inner-spin-button{-webkit-appearance:none}
 .rail{animation:rail 45s linear infinite}.rail:hover{animation-play-state:paused}
 @keyframes rail{to{transform:translateX(-50%)}}
-@media (prefers-reduced-motion:reduce){.rail{animation:none}.tile{transition:none}}`;
+@media (prefers-reduced-motion:reduce){.rail,.word>span,.logo-in,.splash,.goal,.goal-ball{animation:none}.tile,.go,.pill{transition:none}}`;
 
 // --- ÉLÉMENTS COMMUNS ---
 const Btn = ({ kind = "main", className = "", ...props }) => (
@@ -123,7 +133,7 @@ const Logo = ({ team, size = 32 }) => {
 };
 
 const Title = ({ children, right }) => (
-  <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+  <div data-r="" className="flex flex-wrap items-center justify-between gap-3 mb-5">
     <h2 className="d text-3xl sm:text-[40px] leading-tight t-dark">{children}</h2>
     {right}
   </div>
@@ -156,7 +166,7 @@ const SponsorModal = ({ sponsor, onClose }) =>
 // --- MATCHS ---
 const TONES = {
   home: { on: "bg-[#8007C7] border-[#8007C7] text-white", off: "bg-[#F6ECFC] border-[#D9B3F0] text-[#590974]" },
-  away: { on: "bg-[#2B0640] border-[#2B0640] text-white", off: "bg-white border-[#8E7A99] text-[#2B0640]" },
+  away: { on: "bg-[#590974] border-[#590974] text-white", off: "bg-white border-[#A77DB8] text-[#590974]" },
 };
 const NUMBERS = [...Array.from({ length: 14 }, (_, i) => String(i + 1)), "csc"];
 const scorerLabel = (num, n) => (num === "csc" ? "CSC" : `n° ${num}`) + (n > 1 ? ` (${n})` : "");
@@ -235,7 +245,7 @@ const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime }) => {
     });
   const pitchLogo = PITCH_LOGOS[PITCHES.indexOf(m.pitch)];
   return (
-    <article className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
+    <article data-r="" className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4 pt-3.5 text-sm">
         {isAdmin ? (
           <input aria-label="Heure du match" value={time} onChange={(e) => setTime(e.target.value)}
@@ -268,7 +278,7 @@ const MatchCard = ({ m, teams, isAdmin, save, saveEdit, hideTime }) => {
               <ScoreInput value={m.a} label={`Score ${away.name}`} onSave={(a) => set({ a })} />
             </div>
           ) : m.played ? (
-            <span className="d n b-dark text-white rounded-xl px-4 py-2 text-3xl">{m.h} - {m.a}</span>
+            <span className="d n b-bar text-white rounded-xl px-4 py-2 text-3xl overflow-hidden"><Num value={m.h} /> - <Num value={m.a} /></span>
           ) : (
             <span className="d text-base text-slate-500 px-4">VS</span>
           )}
@@ -345,7 +355,7 @@ const TimeTable = ({ title, matches, ...props }) =>
       <div className="space-y-6">
         {[...new Set(matches.map((m) => m.time))].map((time) => (
           <div key={time} className="grid lg:grid-cols-[84px_1fr] gap-x-4 gap-y-2">
-            <p className="d n text-2xl t-bar lg:pt-3">{time}</p>
+            <p data-r="" className="d n text-2xl t-bar lg:pt-3">{time}</p>
             <div className="grid md:grid-cols-2 gap-4 items-start">
               {matches.filter((m) => m.time === time).map((m) => <MatchCard key={m.id} m={m} hideTime {...props} />)}
             </div>
@@ -356,8 +366,11 @@ const TimeTable = ({ title, matches, ...props }) =>
   );
 
 // --- CLASSEMENTS ---
-const PoolTable = ({ pool, rows }) => (
-  <section className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
+const PoolTable = ({ pool, rows }) => {
+  const body = useRef(null);
+  useFlip(body);
+  return (
+  <section data-r="" className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
     <header className={`${pool.league === "Ligue Europa" ? "b-second" : "b-bar"} text-white px-4 py-3 flex justify-between items-center gap-3`}>
       <h3 className="d text-lg">{pool.name}</h3>
       {pool.league && <span className="font-semibold text-sm">{pool.league}</span>}
@@ -373,9 +386,9 @@ const PoolTable = ({ pool, rows }) => (
             ))}
           </tr>
         </thead>
-        <tbody>
+        <tbody ref={body}>
           {rows.map((t, i) => (
-            <tr key={t.id} className="border-b border-slate-100 last:border-0 text-center">
+            <tr key={t.id} data-flip={t.id} className="border-b border-slate-100 last:border-0 text-center">
               <td className="d text-base t-bar py-3 px-2">{i + 1}</td>
               <td className="px-2">
                 <span className="flex items-center gap-2 text-left font-semibold"><Logo team={t} size={28} />{t.name}</span>
@@ -385,17 +398,21 @@ const PoolTable = ({ pool, rows }) => (
               <td className="hidden sm:table-cell">{t.drawn}</td>
               <td className="hidden sm:table-cell">{t.lost}</td>
               <td>{t.diff > 0 ? "+" : ""}{t.diff}</td>
-              <td className="d text-base px-2">{t.points}</td>
+              <td className="d text-base px-2"><Num value={t.points} /></td>
             </tr>
           ))}
         </tbody>
       </table>
     )}
   </section>
-);
+  );
+};
 
-const RankCard = ({ title, hint, icon, rows, empty, second, render }) => (
-  <section className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
+const RankCard = ({ title, hint, icon, rows, empty, second, render }) => {
+  const list = useRef(null);
+  useFlip(list);
+  return (
+  <section data-r="" className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden">
     <header className={`${second ? "b-second" : "b-bar"} text-white px-4 py-3`}>
       <h3 className="d text-lg flex items-center gap-2">{icon} {title}</h3>
       <p className="text-sm">{hint}</p>
@@ -403,36 +420,39 @@ const RankCard = ({ title, hint, icon, rows, empty, second, render }) => (
     {rows.length === 0 ? (
       <p className="p-6 text-center text-slate-600">{empty}</p>
     ) : (
-      <ol>
+      <ol ref={list}>
         {rows.map((r) => {
           const { key, team, name, detail, value, unit } = render(r);
           return (
-            <li key={key} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 last:border-0 ${r.rank === 1 ? "b-soft" : ""}`}>
+            <li key={key} data-flip={key} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 last:border-0 ${r.rank === 1 ? "b-soft" : ""}`}>
               <span className="d n w-7 text-xl t-bar">{r.rank}</span>
               <Logo team={team} size={32} />
               <div className="flex-1 min-w-0">
                 <p className="font-semibold leading-tight">{name}</p>
                 {detail && <p className="text-sm text-slate-600">{detail}</p>}
               </div>
-              <p className="n text-right"><span className="d text-xl">{value}</span> <span className="text-xs text-slate-600">{unit}</span></p>
+              <p className="n text-right"><span className="d text-xl"><Num value={value} /></span> <span className="text-xs text-slate-600">{unit}</span></p>
             </li>
           );
         })}
       </ol>
     )}
   </section>
-);
+  );
+};
 
 const FinalRanking = ({ ranking, teams }) => {
   const rows = ranking.map((id, i) => id && { id, rank: i + 1 }).filter(Boolean);
+  const list = useRef(null);
+  useFlip(list);
   return rows.length > 0 && (
-    <section className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden mb-10">
+    <section className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden mb-10" data-r="">
       <header className="b-dark text-white px-4 py-3">
         <h3 className="d text-lg flex items-center gap-2"><Trophy size={22} /> Classement final</h3>
       </header>
-      <ol className="grid sm:grid-cols-2">
+      <ol ref={list} className="grid sm:grid-cols-2">
         {rows.map((r) => (
-          <li key={r.id} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 ${r.rank <= 3 ? "b-soft font-bold" : "font-semibold"}`}>
+          <li key={r.id} data-flip={r.id} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 ${r.rank <= 3 ? "b-soft font-bold" : "font-semibold"}`}>
             <span className="d n w-8 text-xl t-bar">{r.rank}</span>
             <Logo team={teams[r.id]} size={30} /> {teams[r.id].name}
           </li>
@@ -576,6 +596,25 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
   const stages = [...new Set(t.matches.filter((m) => m.knockout).map((m) => m.stage))];
   const other = id === "U11" ? "U13" : "U11";
 
+  const main = useRef(null);
+  useReveal(main, [active], Boolean(data) && !splash);
+  const goal = useGoals(t.matches, t.teams, Boolean(data));
+  // La pastille blanche glisse vers l'onglet choisi
+  const nav = useRef(null);
+  const [pill, setPill] = useState(null);
+  useLayoutEffect(() => {
+    const place = () => {
+      const b = nav.current?.querySelector("[aria-current]");
+      if (b) setPill({ width: b.offsetWidth, height: b.offsetHeight, transform: `translate(${b.offsetLeft}px,${b.offsetTop}px)` });
+    };
+    place();
+    const b = nav.current.querySelector("[aria-current]");
+    nav.current.scrollTo?.({ left: b.offsetLeft - 60, behavior: "smooth" });
+    const ro = new ResizeObserver(place);
+    ro.observe(b);
+    return () => ro.disconnect();
+  }, [active, isAdmin]);
+
   return (
     <div style={vars(id)} className="min-h-screen pb-32">
       <header className="b-bar text-white sticky top-0 z-20">
@@ -597,10 +636,11 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
               </button>
             </div>
           </div>
-          <nav className="flex gap-1 overflow-x-auto pb-3 -mx-1 px-1 pt-1">
+          <nav ref={nav} className="relative flex gap-1 overflow-x-auto pb-3 -mx-1 px-1 pt-1">
+            {pill && <span aria-hidden="true" className="pill absolute left-0 top-0 rounded-full bg-white" style={pill} />}
             {tabs.map(([key, label, Icon]) => (
               <button key={key} onClick={() => go(key)} aria-current={active === key ? "page" : undefined}
-                className={`flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-semibold ${active === key ? "bg-white t-bar" : "hover:bg-white/15"}`}>
+                className={`relative flex items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-2 text-sm font-semibold transition-colors ${active === key ? "t-bar" : "hover:bg-white/15"}`}>
                 <Icon size={16} /> {label}
               </button>
             ))}
@@ -608,7 +648,7 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
         </div>
       </header>
 
-      <main className="max-w-5xl mx-auto px-4 pt-7">
+      <main ref={main} className="max-w-5xl mx-auto px-4 pt-7">
         {isAdmin && (
           <p className="b-soft t-dark rounded-2xl px-4 py-3 mb-6 font-semibold flex flex-wrap items-center justify-between gap-2">
             Vous modifiez uniquement la catégorie {id}.
@@ -650,6 +690,7 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
             {active === "finals" && (
               <>
                 <Title>Phases finales {id}</Title>
+                {t.ranking[0] && !splash && <Confetti />}
                 <FinalRanking ranking={t.ranking} teams={t.teams} />
                 {stages.map((s) => <MatchGroup key={s} title={s} matches={stage(s)} {...card} />)}
               </>
@@ -721,54 +762,66 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
       {splash && (
         <button onClick={() => setSplash(null)} aria-label={`Partenaire ${splash.name}, fermer`}
           className="fixed inset-0 z-40 bg-white flex items-center justify-center p-10">
-          <img src={splash.img} alt="" className="object-contain w-full max-w-lg" style={{ maxHeight: "60vh" }} />
+          <img src={splash.img} alt="" className="splash object-contain w-full max-w-lg" style={{ maxHeight: "60vh" }} />
         </button>
       )}
+      <GoalBanner goal={goal} />
       <SponsorRail onSelect={onSponsor} />
     </div>
   );
 };
 
 // --- ACCUEIL ---
-const Home = ({ onSelect, onSponsor }) => (
-  <div className="min-h-screen pb-32" style={vars("U11")}>
-    <div className="text-white" style={{ background: RIBERE }}>
-      <div className="max-w-5xl mx-auto px-5 pt-10 sm:pt-16 pb-28 sm:pb-36">
-        <img src={CLUB_LOGO} alt="FC La Ribère" className="rounded-full bg-white p-1.5 object-contain" style={{ width: 104, height: 104 }} />
-        <h1 className="d m-0 mt-7" style={{ fontSize: "clamp(44px, 9vw, 92px)", lineHeight: 0.98, letterSpacing: "-.04em" }}>
-          Challenge<br />Guy Touya
+const Home = ({ onSelect, onSponsor }) => {
+  const page = useRef(null);
+  useReveal(page, []);
+  return (
+  <div ref={page} className="min-h-screen pb-32" style={vars("U11")}>
+    <div className="relative text-white overflow-hidden" style={{ background: RIBERE }}>
+      <HeroMatch />
+      <div className="relative max-w-5xl mx-auto px-5 pt-7 md:pt-14 pb-24 md:pb-36">
+        <img src={CLUB_LOGO} alt="FC La Ribère" className="logo-in rounded-full bg-white p-1.5 object-contain w-20 h-20 md:w-[104px] md:h-[104px]" />
+        <h1 className="d m-0 mt-5 md:mt-7" style={{ fontSize: "clamp(44px, 8.4vw, 86px)", lineHeight: 0.98, letterSpacing: "-.04em" }}>
+          <span className="word"><span style={{ animationDelay: ".12s" }}>Challenge</span></span>
+          <span className="word"><span style={{ animationDelay: ".24s" }}>Guy Touya</span></span>
         </h1>
-        <p className="text-lg mt-5 max-w-md">Édition {EDITION} du tournoi du FC La Ribère, à Bordes. Choisissez votre catégorie.</p>
+        <p data-r="" className="text-lg mt-5 max-w-sm">Édition {EDITION} du tournoi du FC La Ribère, à Bordes. Choisissez votre catégorie.</p>
+        <div className="h-64 md:h-0" />
       </div>
     </div>
-    <div className="max-w-5xl mx-auto px-5 grid grid-cols-2 gap-3 sm:gap-5 -mt-16 sm:-mt-20">
+    <div className="relative max-w-5xl mx-auto px-5 grid grid-cols-2 gap-3 sm:gap-5 -mt-16 sm:-mt-20">
       {["U11", "U13"].map((c) => (
-        <button key={c} onClick={() => onSelect(c)} aria-label={c} style={vars(c)}
-          className="tile b-bar text-white text-left rounded-3xl p-5 sm:p-8 border-4 border-[#FBF9FC]">
-          <span className="flex items-start justify-between gap-2">
-            <span className="d leading-none" style={{ fontSize: "clamp(44px, 8vw, 84px)" }}>{c}</span>
-            <span className="bg-white t-bar rounded-full p-2 sm:p-3"><ArrowRight size={20} /></span>
-          </span>
-          <span className="block mt-6 sm:mt-10 font-semibold text-sm sm:text-lg">
-            {INFOS[c].map((line) => <span key={line} className="block">{line}</span>)}
-          </span>
-        </button>
+        <div key={c} data-r="" className="grid">
+          <button onClick={() => onSelect(c)} aria-label={c} style={vars(c)}
+            className="tile b-bar text-white text-left rounded-3xl p-5 sm:p-8 border-4 border-[#FBF9FC]">
+            <span className="flex items-start justify-between gap-2">
+              <span className="d leading-none" style={{ fontSize: "clamp(44px, 8vw, 84px)" }}>{c}</span>
+              <span className="go bg-white t-bar rounded-full p-2 sm:p-3"><ArrowRight size={20} /></span>
+            </span>
+            <span className="block mt-6 sm:mt-10 font-semibold text-sm sm:text-lg">
+              {INFOS[c].map((line) => <span key={line} className="block">{line}</span>)}
+            </span>
+          </button>
+        </div>
       ))}
     </div>
     <section className="max-w-5xl mx-auto px-5 mt-14">
       <h2 className="d text-2xl t-dark mb-4">Ils soutiennent le tournoi</h2>
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {SPONSORS.map((s) => (
-          <button key={s.name} onClick={() => onSponsor(s)} aria-label={`Partenaire ${s.name}`}
-            className="tile bg-white border border-[#ECE4F1] rounded-2xl h-28 p-4 flex items-center justify-center">
-            <img src={s.img} alt="" className="object-contain w-full h-full" />
-          </button>
+          <div key={s.name} data-r="" className="grid">
+            <button onClick={() => onSponsor(s)} aria-label={`Partenaire ${s.name}`}
+              className="tile bg-white border border-[#ECE4F1] rounded-2xl h-28 p-4 flex items-center justify-center">
+              <img src={s.img} alt="" className="object-contain w-full h-full" />
+            </button>
+          </div>
         ))}
       </div>
     </section>
     <SponsorRail onSelect={onSponsor} />
   </div>
-);
+  );
+};
 
 export default function App() {
   const [category, setCategory] = useState(null);
