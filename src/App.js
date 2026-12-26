@@ -1,2667 +1,774 @@
-import React, { useState, useMemo, useEffect } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Trophy,
-  Settings,
-  Users,
-  Lock,
-  Unlock,
-  Plus,
-  Trash2,
-  GitMerge,
-  Medal,
-  Clock,
-  MapPin,
-  X,
-  Cloud,
-  Loader2,
-  Check,
-  ChevronLeft,
-  FileText,
-  ArrowRightCircle,
+  CalendarDays, ChevronLeft, Cloud, FileText, GitMerge, ListOrdered, Loader2,
+  Lock, Shield, Target, Trophy, Unlock, Users, X,
 } from "lucide-react";
-
 import { initializeApp } from "firebase/app";
 import {
-  getAuth,
-  signInAnonymously,
-  onAuthStateChanged,
-  signInWithCustomToken,
+  getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
-import { getFirestore, doc, setDoc, onSnapshot } from "firebase/firestore";
+import { doc, FieldPath, getFirestore, onSnapshot, setDoc } from "firebase/firestore";
+import { buildTournament, CLUB_LOGO, PITCHES, scorerEntries, scorerTotal } from "./tournament";
 
-// --- CONFIGURATION FIREBASE ---
-// Adaptation pour supporter à la fois l'environnement de développement et votre propre projet
-const isEnvConfigAvailable = typeof __firebase_config !== "undefined";
-const finalFirebaseConfig = isEnvConfigAvailable
-  ? JSON.parse(__firebase_config)
-  : {
-      apiKey: "AIzaSyBu7CLCQKuXHpidQmeTsPC4ms7xOJxEA8Y",
-      authDomain: "challenge-guy-touya.firebaseapp.com",
-      projectId: "challenge-guy-touya",
-      storageBucket: "challenge-guy-touya.firebasestorage.app",
-      messagingSenderId: "143466489536",
-      appId: "1:143466489536:web:4b035edd0da24a0e6eef25",
-    };
-
-const app = initializeApp(finalFirebaseConfig);
+const app = initializeApp({
+  apiKey: "AIzaSyBu7CLCQKuXHpidQmeTsPC4ms7xOJxEA8Y",
+  authDomain: "challenge-guy-touya.firebaseapp.com",
+  projectId: "challenge-guy-touya",
+  storageBucket: "challenge-guy-touya.firebasestorage.app",
+  messagingSenderId: "143466489536",
+  appId: "1:143466489536:web:4b035edd0da24a0e6eef25",
+});
 const auth = getAuth(app);
 const db = getFirestore(app);
-const envAppId =
-  typeof __app_id !== "undefined" ? __app_id : "challenge-touya-2026";
 
-// --- CONFIGURATIONS PAR DÉFAUT SELON LE PDF ---
-const U11_GROUPS = [
-  { id: "gA", name: "Poule A" },
-  { id: "gB", name: "Poule B" },
-  { id: "gC", name: "Poule C" },
-  { id: "gD", name: "Poule D" },
-];
-// Pré-rempli avec les équipes du PDF
-const U11_TEAMS = [
-  { id: "u11_1", name: "FCLR 1", groupId: "gA" },
-  { id: "u11_2", name: "ASMUR 2", groupId: "gA" },
-  { id: "u11_3", name: "UJ", groupId: "gA" },
-  { id: "u11_4", name: "GELOS", groupId: "gA" },
-  { id: "u11_5", name: "ES NAY 1", groupId: "gB" },
-  { id: "u11_6", name: "FCVO 2", groupId: "gB" },
-  { id: "u11_7", name: "FAMEB", groupId: "gB" },
-  { id: "u11_8", name: "HAUT BEARN", groupId: "gB" },
-  { id: "u11_9", name: "FCLR 2", groupId: "gC" },
-  { id: "u11_10", name: "FCVO 1", groupId: "gC" },
-  { id: "u11_11", name: "GAN", groupId: "gC" },
-  { id: "u11_12", name: "TARON SEVIGNACQ", groupId: "gC" },
-  { id: "u11_13", name: "FCLR 3", groupId: "gD" },
-  { id: "u11_14", name: "ES NAY 2", groupId: "gD" },
-  { id: "u11_15", name: "ASMUR 1", groupId: "gD" },
-  { id: "u11_16", name: "FC 3A", groupId: "gD" },
-];
+// --- RÉGLAGES ---
+const EDITION = 2027;
+const SPLASH_MS = 1000; // durée de l'écran sponsor (1000 = 1 seconde)
+// Seules ces adresses utilisent les vraies données. Les autres sont des versions de test.
+const PUBLIC_HOSTS = ["challengeguytouya2027.vercel.app", "tournoi-fclr-2026.vercel.app"];
+const IS_TEST = !PUBLIC_HOSTS.includes(window.location.hostname);
+const DATA_ID = `challenge-touya-${EDITION}${IS_TEST ? "-test" : ""}`;
+const RULES = ["https://i.imgur.com/aNrihQ7.png", "https://i.imgur.com/uMqvtLz.png"];
 
-const U13_GROUPS = [
-  { id: "g1", name: "Poule A" },
-  { id: "g2", name: "Poule B" },
-  { id: "g3", name: "Poule C" },
-];
-const U13_TEAMS = [
-  { id: "u13_1", name: "FCLR 1", groupId: "g1" },
-  { id: "u13_2", name: "UJ", groupId: "g1" },
-  { id: "u13_3", name: "CŒUR DU BEARN 2", groupId: "g1" },
-  { id: "u13_4", name: "PAPILLONS DES ENCLAVES 1", groupId: "g1" },
-  { id: "u13_5", name: "NAY 2", groupId: "g2" },
-  { id: "u13_6", name: "ESMAN", groupId: "g2" },
-  { id: "u13_7", name: "GAN", groupId: "g2" },
-  { id: "u13_8", name: "CŒUR DE BEARN 1", groupId: "g2" },
-  { id: "u13_9", name: "FCLR 2", groupId: "g3" },
-  { id: "u13_10", name: "NAY 1", groupId: "g3" },
-  { id: "u13_11", name: "PAPILLONS DES ENCLAVES 2", groupId: "g3" },
-  { id: "u13_12", name: "FC BAAL", groupId: "g3" },
-];
+const imgur = (id) => `https://i.imgur.com/${id}.png`;
+const SPONSORS = [
+  ["Nueno Trucks Pyrénées", "gsTY5B8", "https://www.ntp-nueno-pau.fr/"],
+  ["Bazarland", "PMbVMAk", "https://www.bazarland.fr"],
+  ["Gitem", "2p97Yqh", "https://www.gitem.fr/"],
+  ["Intermarché", "tJhHAtM", "https://www.intermarche.com/magasins/01060/bordes-64510/infos-pratiques"],
+  ["Sport R", "93uykTI", "https://www.sportr.fr/"],
+  ["7 Radio", "00kdI5S", "https://www.7radio.fr/"],
+  ["L'Orange Bleue", "RpvxftE", "https://www.lorangebleue.fr/clubs/pau-est-assat/"],
+  ["Bernède Ramonage", "6Ao1H2R", "https://bernede-ramonage.fr/"],
+  ["Horticulture Poumès", "tpc0eYQ", "https://www.facebook.com/horticulturepoumes/"],
+  ["Maxi Literie", "UioObpd", "https://www.maxiliterie.fr/"],
+  ["Manuel Parcs et Jardins", "kM3SdGB", "https://www.pagesjaunes.fr/pros/61179846"],
+  ["Auto École Dominique", "sDXAQDu", "https://autoecoledominique.com/"],
+  ["Rambo Construction", "bEgEYIV", "https://rambo-construction.fr/"],
+].map(([name, img, link]) => ({ name, img: imgur(img), link }));
+const PITCH_LOGOS = [0, 1, 3, 2].map((i) => SPONSORS[i].img);
 
-// --- COMPOSANT : Affichage intelligent du Terrain ---
-const PitchDisplay = ({ pitch }) => {
-  const isNueno =
-    pitch === "Terrain 1" ||
-    pitch === "T1" ||
-    pitch === "Terrain NUENO TRUCKS Pyrénées" ||
-    pitch === "Terrain NUENO TRUCKS Pyrénnées";
-  const isBazarland =
-    pitch === "Terrain 2" || pitch === "T2" || pitch === "Terrain BAZARLAND";
-  const isIntermarche =
-    pitch === "Terrain 3" || pitch === "T3" || pitch === "Terrain INTERMARCHE";
-  const isGitem =
-    pitch === "Terrain 4" || pitch === "T4" || pitch === "Terrain GITEM";
+// Une couleur par catégorie, pour ne jamais les confondre
+const THEMES = {
+  U11: { bar: "#432a82", dark: "#2c1a5c", soft: "#eee8f7", line: "#b79bdb", second: "#6b4fa8" },
+  U13: { bar: "#9a5b00", dark: "#5c3600", soft: "#fdf1da", line: "#e0b25c", second: "#b97a1a" },
+};
+const vars = (id) =>
+  Object.fromEntries(Object.entries(THEMES[id]).map(([k, v]) => [`--${k}`, v]));
 
-  if (isBazarland) {
+const CSS = `
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Barlow+Condensed:ital,wght@0,600;0,700;1,800&display=swap');
+body{margin:0;background:#f4f1f8;color:#0f172a;font-family:Barlow,system-ui,sans-serif}
+.d{font-family:'Barlow Condensed',Barlow,sans-serif;font-weight:700}
+.n{font-variant-numeric:tabular-nums}
+.stripes{background:repeating-linear-gradient(115deg,transparent 0 38px,rgba(255,255,255,.06) 38px 76px),var(--bar)}
+.t-bar{color:var(--bar)}.t-dark{color:var(--dark)}.b-bar{background:var(--bar)}.b-second{background:var(--second)}.b-soft{background:var(--soft)}.b-dark{background:var(--dark)}.l{border-color:var(--line)}
+button:focus-visible,input:focus-visible,select:focus-visible,a:focus-visible{outline:3px solid var(--line,#b79bdb);outline-offset:2px}
+input[type=number]{-moz-appearance:textfield;appearance:textfield}
+input::-webkit-inner-spin-button{-webkit-appearance:none}
+.rail{animation:rail 45s linear infinite}.rail:hover{animation-play-state:paused}
+@keyframes rail{to{transform:translateX(-50%)}}
+@media (prefers-reduced-motion:reduce){.rail{animation:none}}`;
+
+// --- ÉLÉMENTS COMMUNS ---
+const Btn = ({ kind = "main", className = "", ...props }) => (
+  <button
+    className={`px-4 py-2.5 rounded-lg font-semibold text-sm disabled:opacity-50 ${
+      { main: "b-bar text-white", light: "bg-white border l t-dark", danger: "bg-red-700 text-white" }[kind]
+    } ${className}`}
+    {...props}
+  />
+);
+
+const Modal = ({ title, onClose, children }) => (
+  <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4" onClick={onClose}>
+    <div
+      role="dialog" aria-label={title} onClick={(e) => e.stopPropagation()}
+      className="bg-white rounded-xl p-6 w-full max-w-md max-h-full overflow-auto"
+    >
+      <div className="flex justify-between items-start gap-4 mb-4">
+        <h2 className="d text-2xl">{title}</h2>
+        <button onClick={onClose} aria-label="Fermer" className="p-1"><X size={20} /></button>
+      </div>
+      {children}
+    </div>
+  </div>
+);
+
+const Logo = ({ team, size = 32 }) => {
+  const [broken, setBroken] = useState(false);
+  useEffect(() => setBroken(false), [team?.logo]);
+  const box = { width: size, height: size };
+  if (team?.logo && !broken)
     return (
-      <span className="flex items-center text-orange-700 font-extrabold uppercase tracking-tight">
-        <img
-          src="https://i.imgur.com/PMbVMAk.png"
-          alt="Bazarland"
-          className="h-3 sm:h-3.5 w-auto object-contain mr-1.5"
-        />
-        Terrain 2 - Bazarland
-      </span>
+      <img src={team.logo} alt="" style={box} className="object-contain shrink-0"
+        referrerPolicy="no-referrer" onError={() => setBroken(true)} />
     );
-  }
-
-  if (isGitem) {
-    return (
-      <span className="flex items-center text-blue-700 font-extrabold uppercase tracking-tight">
-        <img
-          src="https://i.imgur.com/2p97Yqh.png"
-          alt="GITEM"
-          className="h-3 sm:h-3.5 w-auto object-contain mr-1.5"
-        />
-        Terrain 4 - GITEM
-      </span>
-    );
-  }
-
-  if (isIntermarche) {
-    return (
-      <span className="flex items-center text-red-700 font-extrabold uppercase tracking-tight">
-        <img
-          src="https://i.imgur.com/tJhHAtM.png"
-          alt="Intermarché"
-          className="h-3 sm:h-3.5 w-auto object-contain mr-1.5"
-        />
-        Terrain 3 - INTERMARCHÉ
-      </span>
-    );
-  }
-
-  if (isNueno) {
-    return (
-      <span className="flex items-center text-amber-600 font-extrabold uppercase tracking-tight">
-        <img
-          src="https://i.imgur.com/gsTY5B8.png"
-          alt="Nueno Trucks Pyrénées"
-          className="h-3 sm:h-3.5 w-auto object-contain mr-1.5"
-        />
-        Terrain 1 - NUENO TRUCKS
-      </span>
-    );
-  }
-
+  const initials = (team?.name || "?").split(/[\s/]+/).map((w) => w[0]).join("").slice(0, 2);
   return (
-    <span className="flex items-center">
-      <MapPin size={13} className="mr-1" /> {pitch}
+    <span aria-hidden="true" style={{ ...box, fontSize: size * 0.42 }}
+      className="d shrink-0 rounded-full b-soft t-dark border l flex items-center justify-center">
+      {initials}
     </span>
   );
 };
 
-export default function App() {
-  // --- ÉTATS GLOBAUX ---
-  const [activeCategory, setActiveCategory] = useState(null);
-  const [user, setUser] = useState(null);
-  const [isSyncing, setIsSyncing] = useState(false);
-  const [toastMessage, setToastMessage] = useState(null);
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [activeTab, setActiveTab] = useState("standings");
-  const [showLoginModal, setShowLoginModal] = useState(false);
-  const [passwordInput, setPasswordInput] = useState("");
-  const [loginError, setLoginError] = useState(false);
-
-  const ADMIN_PASSWORD = "*fclr1994@";
-
-  // --- DONNÉES DU TOURNOI ---
-  const [pointsConfig, setPointsConfig] = useState({
-    win: 3,
-    draw: 1,
-    loss: 0,
-    bonusLargeWin: 1,
-  });
-
-  const [groups, setGroups] = useState([]);
-  const [phase2Groups, setPhase2Groups] = useState([]); // Poules E, F, G, H
-  const [teams, setTeams] = useState([]); // contient groupId (Phase 1) et phase2GroupId (Phase 2)
-  const [matches, setMatches] = useState([]); // contient property phase: 1 ou 2
-  const [knockoutMatches, setKnockoutMatches] = useState([]);
-
-  const knockoutStages =
-    activeCategory === "U11"
-      ? ["Demi-finales", "Matchs de Classement", "Finales"]
-      : [
-          "Barrages",
-          "Quarts de finale",
-          "Demi-finales",
-          "Matchs de Classement",
-          "Finales",
-        ];
-  const [koError, setKoError] = useState(null);
-  const [newTeamInputs, setNewTeamInputs] = useState({});
-  const [showFullRanking, setShowFullRanking] = useState(false);
-
-  // --- 1. CONNEXION INITIALE AU CLOUD ---
-  useEffect(() => {
-    const initAuth = async () => {
-      try {
-        if (
-          typeof __initial_auth_token !== "undefined" &&
-          __initial_auth_token
-        ) {
-          await signInWithCustomToken(auth, __initial_auth_token);
-        } else {
-          await signInAnonymously(auth);
-        }
-      } catch (error) {
-        console.error("Erreur Auth:", error);
-      }
-    };
-    initAuth();
-    const unsubscribe = onAuthStateChanged(auth, setUser);
-    return () => unsubscribe();
-  }, []);
-
-  // --- 2. ÉCOUTE DES DONNÉES EN TEMPS RÉEL ---
-  useEffect(() => {
-    if (!user || !activeCategory) return;
-    const docRef = doc(
-      db,
-      "artifacts",
-      envAppId,
-      "public",
-      "data",
-      "tournament",
-      `main_${activeCategory}`
-    );
-
-    const unsubscribe = onSnapshot(
-      docRef,
-      (snapshot) => {
-        if (snapshot.exists()) {
-          const data = snapshot.data();
-          if (data.groups) setGroups(data.groups);
-          if (data.phase2Groups) setPhase2Groups(data.phase2Groups);
-          if (data.teams) setTeams(data.teams);
-          if (data.matches) setMatches(data.matches);
-          if (data.knockoutMatches) setKnockoutMatches(data.knockoutMatches);
-          if (data.pointsConfig) setPointsConfig(data.pointsConfig);
-        } else {
-          setGroups(activeCategory === "U11" ? U11_GROUPS : U13_GROUPS);
-          setPhase2Groups([]);
-          setTeams(activeCategory === "U11" ? U11_TEAMS : U13_TEAMS);
-          setMatches([]);
-          setKnockoutMatches([]);
-        }
-      },
-      (error) => console.error("Erreur Sync:", error)
-    );
-
-    return () => unsubscribe();
-  }, [user, activeCategory]);
-
-  // --- 3. FONCTION POUR SAUVEGARDER DANS LE CLOUD ---
-  const saveToCloud = async (updates) => {
-    if (!user || !activeCategory) return;
-    setIsSyncing(true);
-    try {
-      const docRef = doc(
-        db,
-        "artifacts",
-        envAppId,
-        "public",
-        "data",
-        "tournament",
-        `main_${activeCategory}`
-      );
-      await setDoc(docRef, updates, { merge: true });
-      setToastMessage("Enregistré en ligne !");
-    } catch (error) {
-      console.error("Erreur de sauvegarde:", error);
-    } finally {
-      setTimeout(() => setIsSyncing(false), 500);
-      setTimeout(() => setToastMessage(null), 3000);
-    }
-  };
-
-  const handleToggleAdmin = () => {
-    if (isAdmin) {
-      setIsAdmin(false);
-      if (activeTab === "settings") setActiveTab("standings");
-    } else {
-      setShowLoginModal(true);
-      setLoginError(false);
-      setPasswordInput("");
-    }
-  };
-
-  const handleLogin = async (e) => {
-    if (e) e.preventDefault();
-    if (passwordInput === ADMIN_PASSWORD) {
-      setIsAdmin(true);
-      setShowLoginModal(false);
-      setLoginError(false);
-      if (user && activeCategory)
-        saveToCloud({
-          groups,
-          phase2Groups,
-          teams,
-          matches,
-          knockoutMatches,
-          pointsConfig,
-        });
-    } else {
-      setLoginError(true);
-    }
-  };
-
-  const selectCategory = (category) => {
-    setGroups(category === "U11" ? U11_GROUPS : U13_GROUPS);
-    setPhase2Groups([]);
-    setTeams(category === "U11" ? U11_TEAMS : U13_TEAMS);
-    setMatches([]);
-    setKnockoutMatches([]);
-    setActiveCategory(category);
-    setActiveTab("standings");
-  };
-
-  // --- MISSING ADMIN FUNCTIONS IMPLEMENTATION ---
-  const handleGroupNameChange = (groupId, newName) => {
-    const updatedGroups = groups.map((g) =>
-      g.id === groupId ? { ...g, name: newName } : g
-    );
-    setGroups(updatedGroups);
-    saveToCloud({ groups: updatedGroups });
-  };
-
-  const handleTeamNameChange = (teamId, newName) => {
-    const updatedTeams = teams.map((t) =>
-      t.id === teamId ? { ...t, name: newName } : t
-    );
-    setTeams(updatedTeams);
-    saveToCloud({ teams: updatedTeams });
-  };
-
-  const deleteTeam = (teamId) => {
-    const updatedTeams = teams.filter((t) => t.id !== teamId);
-    setTeams(updatedTeams);
-    saveToCloud({ teams: updatedTeams });
-  };
-
-  const handleAddTeam = (groupId) => {
-    const teamName = newTeamInputs[groupId];
-    if (!teamName || teamName.trim() === "") return;
-    const newTeam = {
-      id: `t_${Date.now()}`,
-      name: teamName.trim(),
-      groupId: groupId,
-    };
-    const updatedTeams = [...teams, newTeam];
-    setTeams(updatedTeams);
-    setNewTeamInputs({ ...newTeamInputs, [groupId]: "" });
-    saveToCloud({ teams: updatedTeams });
-  };
-  // ----------------------------------------------
-
-  // --- LOGIQUE DE CALCUL DU CLASSEMENT ---
-  const computeStandings = (
-    teamsList,
-    matchesList,
-    groupsList,
-    groupIdField
-  ) => {
-    let table = teamsList.map((team) => ({
-      ...team,
-      played: 0,
-      won: 0,
-      drawn: 0,
-      lost: 0,
-      goalsFor: 0,
-      goalsAgainst: 0,
-      goalDifference: 0,
-      points: 0,
-    }));
-
-    matchesList
-      .filter((m) => m.isPlayed)
-      .forEach((match) => {
-        const home = table.find((t) => t.id === match.homeTeamId);
-        const away = table.find((t) => t.id === match.awayTeamId);
-        if (home && away) {
-          home.played++;
-          away.played++;
-          home.goalsFor += match.homeScore;
-          home.goalsAgainst += match.awayScore;
-          away.goalsFor += match.awayScore;
-          away.goalsAgainst += match.homeScore;
-
-          if (match.homeScore > match.awayScore) {
-            home.won++;
-            home.points += pointsConfig.win;
-            if (match.homeScore - match.awayScore >= 3)
-              home.points += pointsConfig.bonusLargeWin;
-            away.lost++;
-            away.points += pointsConfig.loss;
-          } else if (match.homeScore < match.awayScore) {
-            away.won++;
-            away.points += pointsConfig.win;
-            if (match.awayScore - match.homeScore >= 3)
-              away.points += pointsConfig.bonusLargeWin;
-            home.lost++;
-            home.points += pointsConfig.loss;
-          } else {
-            home.drawn++;
-            away.drawn++;
-            home.points += pointsConfig.draw;
-            away.points += pointsConfig.draw;
-          }
-        }
-      });
-
-    table.forEach((t) => (t.goalDifference = t.goalsFor - t.goalsAgainst));
-    const grouped = {};
-    groupsList.forEach((g) => (grouped[g.id] = []));
-    table.forEach((t) => {
-      if (t[groupIdField] && grouped[t[groupIdField]]) {
-        grouped[t[groupIdField]].push(t);
-      }
-    });
-
-    Object.keys(grouped).forEach((groupId) => {
-      grouped[groupId].sort((a, b) => {
-        if (b.points !== a.points) return b.points - a.points;
-        // 1. Confrontation directe
-        const h2hMatch = matchesList.find(
-          (m) =>
-            m.isPlayed &&
-            ((m.homeTeamId === a.id && m.awayTeamId === b.id) ||
-              (m.homeTeamId === b.id && m.awayTeamId === a.id))
-        );
-        if (h2hMatch) {
-          let aScore =
-            h2hMatch.homeTeamId === a.id
-              ? h2hMatch.homeScore
-              : h2hMatch.awayScore;
-          let bScore =
-            h2hMatch.homeTeamId === b.id
-              ? h2hMatch.homeScore
-              : h2hMatch.awayScore;
-          if (aScore !== bScore) return bScore - aScore;
-        }
-        // 2. Goal-average général
-        if (b.goalDifference !== a.goalDifference)
-          return b.goalDifference - a.goalDifference;
-        // 3. Buts marqués
-        if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
-        // 4. Fair-Play (Ordre alphabétique faute de cartons)
-        return a.name.localeCompare(b.name);
-      });
-    });
-    return grouped;
-  };
-
-  const standingsPhase1 = useMemo(
-    () =>
-      computeStandings(
-        teams,
-        matches.filter((m) => m.phase === 1 || !m.phase),
-        groups,
-        "groupId"
-      ),
-    [teams, matches, pointsConfig, groups]
-  );
-  const standingsPhase2 = useMemo(
-    () =>
-      computeStandings(
-        teams,
-        matches.filter((m) => m.phase === 2),
-        phase2Groups,
-        "phase2GroupId"
-      ),
-    [teams, matches, pointsConfig, phase2Groups]
-  );
-
-  const getMatchWinner = (m) => {
-    if (m.homeScore > m.awayScore) return m.homeTeamId;
-    if (m.awayScore > m.homeScore) return m.awayTeamId;
-    if (m.homePenalties != null && m.awayPenalties != null) {
-      if (m.homePenalties > m.awayPenalties) return m.homeTeamId;
-      if (m.awayPenalties > m.homePenalties) return m.awayTeamId;
-    }
-    return null;
-  };
-
-  const getMatchLoser = (m) => {
-    if (m.homeScore > m.awayScore) return m.awayTeamId;
-    if (m.awayScore > m.homeScore) return m.homeTeamId;
-    if (m.homePenalties != null && m.awayPenalties != null) {
-      if (m.homePenalties > m.awayPenalties) return m.awayTeamId;
-      if (m.awayPenalties > m.homePenalties) return m.homeTeamId;
-    }
-    return null;
-  };
-
-  const podium = useMemo(() => {
-    const finalMatch = knockoutMatches.find(
-      (m) =>
-        (m.label === "Finale Ligue des Champions (1-2)" ||
-          m.label === "Finale Principale (1-2)") &&
-        m.isPlayed
-    );
-    const bronzeMatch = knockoutMatches.find(
-      (m) => m.label === "Places 3-4" && m.isPlayed
-    );
-    let result = { first: null, second: null, third: null };
-    if (finalMatch) {
-      result.first = getMatchWinner(finalMatch) || "Égalité (TAB requis)";
-      result.second = getMatchLoser(finalMatch) || "Égalité";
-    }
-    if (bronzeMatch) result.third = getMatchWinner(bronzeMatch);
-    return result;
-  }, [knockoutMatches]);
-
-  const fullRanking = useMemo(() => {
-    let ranking = [];
-    knockoutMatches
-      .filter((m) => m.isPlayed)
-      .forEach((m) => {
-        const w = getMatchWinner(m);
-        const l = getMatchLoser(m);
-        if (w && m.finalRankWinner) ranking[m.finalRankWinner - 1] = w;
-        if (l && m.finalRankLoser) ranking[m.finalRankLoser - 1] = l;
-      });
-    return ranking.filter(Boolean);
-  }, [knockoutMatches]);
-
-  // --- ACTIONS MATCHS ---
-  const handleScoreChange = (matchId, type, value, isKnockout = false) => {
-    let numValue = parseInt(value, 10);
-    if (isNaN(numValue)) numValue = null;
-
-    const updater = (list) =>
-      list.map((m) => {
-        if (m.id === matchId) {
-          const updatedMatch = { ...m, [type]: numValue };
-          updatedMatch.isPlayed =
-            updatedMatch.homeScore !== null && updatedMatch.awayScore !== null;
-          return updatedMatch;
-        }
-        return m;
-      });
-
-    if (isKnockout) {
-      const updated = updater(knockoutMatches);
-      setKnockoutMatches(updated);
-      saveToCloud({ knockoutMatches: updated });
-    } else {
-      const updated = updater(matches);
-      setMatches(updated);
-      saveToCloud({ matches: updated });
-    }
-  };
-
-  const resetMatch = (matchId, isKnockout = false) => {
-    const updater = (list) =>
-      list.map((m) =>
-        m.id === matchId
-          ? {
-              ...m,
-              homeScore: null,
-              awayScore: null,
-              homePenalties: null,
-              awayPenalties: null,
-              isPlayed: false,
-            }
-          : m
-      );
-    if (isKnockout) {
-      const updated = updater(knockoutMatches);
-      setKnockoutMatches(updated);
-      saveToCloud({ knockoutMatches: updated });
-    } else {
-      const updated = updater(matches);
-      setMatches(updated);
-      saveToCloud({ matches: updated });
-    }
-  };
-
-  const handleLabelChange = (matchId, newLabel) => {
-    const newKoMatches = knockoutMatches.map((m) =>
-      m.id === matchId ? { ...m, label: newLabel } : m
-    );
-    setKnockoutMatches(newKoMatches);
-    saveToCloud({ knockoutMatches: newKoMatches });
-  };
-
-  const deleteKnockoutMatch = (matchId) => {
-    const newKoMatches = knockoutMatches.filter((m) => m.id !== matchId);
-    setKnockoutMatches(newKoMatches);
-    saveToCloud({ knockoutMatches: newKoMatches });
-  };
-
-  // --- ACTIONS GENERATION ---
-  const generatePhase1Matches = () => {
-    let assigned = [];
-
-    if (activeCategory === "U13") {
-      const gA = teams.filter((t) => t.groupId === "g1");
-      const gB = teams.filter((t) => t.groupId === "g2");
-      const gC = teams.filter((t) => t.groupId === "g3");
-
-      const scheduleU13 = [
-        {
-          t: "15h20",
-          m: [
-            { h: gA[0], a: gA[1], p: "Terrain NUENO TRUCKS Pyrénées" },
-            { h: gB[0], a: gB[1], p: "Terrain BAZARLAND" },
-            { h: gC[0], a: gC[1], p: "Terrain INTERMARCHE" },
-          ],
-        },
-        {
-          t: "15h40",
-          m: [
-            { h: gC[2], a: gC[3], p: "Terrain NUENO TRUCKS Pyrénées" },
-            { h: gA[2], a: gA[3], p: "Terrain BAZARLAND" },
-            { h: gB[2], a: gB[3], p: "Terrain INTERMARCHE" },
-          ],
-        },
-        {
-          t: "16h00",
-          m: [
-            { h: gB[0], a: gB[2], p: "Terrain NUENO TRUCKS Pyrénées" },
-            { h: gC[0], a: gC[2], p: "Terrain BAZARLAND" },
-            { h: gA[0], a: gA[2], p: "Terrain INTERMARCHE" },
-          ],
-        },
-        {
-          t: "16h20",
-          m: [
-            { h: gA[1], a: gA[3], p: "Terrain NUENO TRUCKS Pyrénées" },
-            { h: gB[1], a: gB[3], p: "Terrain BAZARLAND" },
-            { h: gC[1], a: gC[3], p: "Terrain INTERMARCHE" },
-          ],
-        },
-        {
-          t: "16h40",
-          m: [
-            { h: gC[0], a: gC[3], p: "Terrain NUENO TRUCKS Pyrénées" },
-            { h: gA[0], a: gA[3], p: "Terrain BAZARLAND" },
-            { h: gB[0], a: gB[3], p: "Terrain INTERMARCHE" },
-          ],
-        },
-        {
-          t: "17h00",
-          m: [
-            { h: gB[1], a: gB[2], p: "Terrain NUENO TRUCKS Pyrénées" },
-            { h: gC[1], a: gC[2], p: "Terrain BAZARLAND" },
-            { h: gA[1], a: gA[2], p: "Terrain INTERMARCHE" },
-          ],
-        },
-      ];
-
-      scheduleU13.forEach((slot) => {
-        slot.m.forEach((matchInfo) => {
-          if (matchInfo.h && matchInfo.a) {
-            assigned.push({
-              id: `p1_${matchInfo.h.id}_${matchInfo.a.id}`,
-              homeTeamId: matchInfo.h.id,
-              awayTeamId: matchInfo.a.id,
-              homeScore: null,
-              awayScore: null,
-              isPlayed: false,
-              groupId: matchInfo.h.groupId,
-              phase: 1,
-              time: slot.t,
-              pitch: matchInfo.p,
-            });
-          }
-        });
-      });
-    } else {
-      let allMatches = [];
-      groups.forEach((group) => {
-        const groupTeams = teams.filter((t) => t.groupId === group.id);
-        for (let i = 0; i < groupTeams.length; i++) {
-          for (let j = i + 1; j < groupTeams.length; j++) {
-            allMatches.push({
-              id: `p1_${groupTeams[i].id}_${groupTeams[j].id}`,
-              homeTeamId: groupTeams[i].id,
-              awayTeamId: groupTeams[j].id,
-              homeScore: null,
-              awayScore: null,
-              isPlayed: false,
-              groupId: group.id,
-              phase: 1,
-              time: null,
-              pitch: null,
-            });
-          }
-        }
-      });
-      // Entrelacement et attribution Terrains/Heures (9h00)
-      const interleaved = [];
-      const queues = {};
-      groups.forEach((g) => {
-        queues[g.id] = allMatches.filter((m) => m.groupId === g.id);
-      });
-      let keepGoing = true;
-      while (keepGoing) {
-        keepGoing = false;
-        groups.forEach((g) => {
-          if (queues[g.id] && queues[g.id].length > 0) {
-            interleaved.push(queues[g.id].shift());
-            keepGoing = true;
-          }
-        });
-      }
-      let currentTime = new Date();
-      currentTime.setHours(9, 0, 0, 0);
-      let unassigned = [...interleaved];
-      while (unassigned.length > 0) {
-        let teamsBusy = new Set();
-        for (let p = 1; p <= 4; p++) {
-          const idx = unassigned.findIndex(
-            (m) => !teamsBusy.has(m.homeTeamId) && !teamsBusy.has(m.awayTeamId)
-          );
-          if (idx !== -1) {
-            const match = unassigned[idx];
-            match.time = currentTime
-              .toLocaleTimeString("fr-FR", {
-                hour: "2-digit",
-                minute: "2-digit",
-              })
-              .replace(":", "h");
-            match.pitch =
-              p === 4
-                ? "Terrain GITEM"
-                : p === 3
-                ? "Terrain INTERMARCHE"
-                : p === 2
-                ? "Terrain BAZARLAND"
-                : "Terrain NUENO TRUCKS Pyrénées";
-            teamsBusy.add(match.homeTeamId);
-            teamsBusy.add(match.awayTeamId);
-            assigned.push(match);
-            unassigned.splice(idx, 1);
-          }
-        }
-        currentTime.setMinutes(currentTime.getMinutes() + 20);
-      }
-    }
-
-    const updatedTeams = teams.map((t) => ({ ...t, phase2GroupId: null }));
-
-    setPhase2Groups([]);
-    setKnockoutMatches([]);
-    setTeams(updatedTeams);
-    setMatches(assigned);
-
-    saveToCloud({
-      matches: assigned,
-      phase2Groups: [],
-      knockoutMatches: [],
-      teams: updatedTeams,
-    });
-
-    setActiveTab("matches");
-  };
-
-  const sortTeamsAcrossGroups = (a, b) => {
-    if (b.points !== a.points) return b.points - a.points;
-    if (b.goalDifference !== a.goalDifference)
-      return b.goalDifference - a.goalDifference;
-    if (b.goalsFor !== a.goalsFor) return b.goalsFor - a.goalsFor;
-    return a.name.localeCompare(b.name);
-  };
-
-  const generatePhase2Groups = () => {
-    const p1Matches = matches.filter((m) => m.phase === 1 || !m.phase);
-    if (p1Matches.length === 0 || !p1Matches.every((m) => m.isPlayed)) {
-      setKoError("Terminez tous les matchs de la Phase 1 d'abord.");
-      setTimeout(() => setKoError(null), 5000);
-      return;
-    }
-
-    let newP2Groups = [];
-    let updatedTeams = [...teams];
-    const assign = (teamId, p2GroupId) => {
-      const t = updatedTeams.find((x) => x.id === teamId);
-      if (t) t.phase2GroupId = p2GroupId;
-    };
-
-    if (activeCategory === "U11") {
-      newP2Groups = [
-        { id: "gE", name: "Poule E (Ligue des Champions)" },
-        { id: "gF", name: "Poule F (Ligue des Champions)" },
-        { id: "gG", name: "Poule G (Ligue Europa)" },
-        { id: "gH", name: "Poule H (Ligue Europa)" },
-      ];
-      const A = standingsPhase1[groups[0].id] || [];
-      const B = standingsPhase1[groups[1].id] || [];
-      const C = standingsPhase1[groups[2].id] || [];
-      const D = standingsPhase1[groups[3].id] || [];
-
-      // Structure exacte du PDF
-      if (A[0]) assign(A[0].id, "gE");
-      if (B[1]) assign(B[1].id, "gE");
-      if (C[0]) assign(C[0].id, "gE");
-      if (D[1]) assign(D[1].id, "gE");
-      if (A[1]) assign(A[1].id, "gF");
-      if (B[0]) assign(B[0].id, "gF");
-      if (C[1]) assign(C[1].id, "gF");
-      if (D[0]) assign(D[0].id, "gF");
-      if (A[2]) assign(A[2].id, "gG");
-      if (B[3]) assign(B[3].id, "gG");
-      if (C[2]) assign(C[2].id, "gG");
-      if (D[3]) assign(D[3].id, "gG");
-      if (A[3]) assign(A[3].id, "gH");
-      if (B[2]) assign(B[2].id, "gH");
-      if (C[3]) assign(C[3].id, "gH");
-      if (D[2]) assign(D[2].id, "gH");
-    }
-
-    const finalMatches = matches.filter((m) => m.phase !== 2); // Supprime les anciens matchs de phase 2 s'ils existaient
-
-    setPhase2Groups(newP2Groups);
-    setTeams(updatedTeams);
-    setMatches(finalMatches);
-    saveToCloud({
-      phase2Groups: newP2Groups,
-      teams: updatedTeams,
-      matches: finalMatches,
-    });
-    setActiveTab("standings");
-  };
-
-  const generatePhase2Matches = () => {
-    let allMatches = [];
-    phase2Groups.forEach((group) => {
-      const groupTeams = teams.filter((t) => t.phase2GroupId === group.id);
-      for (let i = 0; i < groupTeams.length; i++) {
-        for (let j = i + 1; j < groupTeams.length; j++) {
-          allMatches.push({
-            id: `p2_${groupTeams[i].id}_${groupTeams[j].id}`,
-            homeTeamId: groupTeams[i].id,
-            awayTeamId: groupTeams[j].id,
-            homeScore: null,
-            awayScore: null,
-            isPlayed: false,
-            phase2GroupId: group.id,
-            phase: 2,
-            time: null,
-            pitch: null,
-          });
-        }
-      }
-    });
-
-    const interleaved = [];
-    const queues = {};
-    phase2Groups.forEach((g) => {
-      queues[g.id] = allMatches.filter((m) => m.phase2GroupId === g.id);
-    });
-    let keepGoing = true;
-    while (keepGoing) {
-      keepGoing = false;
-      phase2Groups.forEach((g) => {
-        if (queues[g.id] && queues[g.id].length > 0) {
-          interleaved.push(queues[g.id].shift());
-          keepGoing = true;
-        }
-      });
-    }
-    let currentTime = new Date();
-    currentTime.setHours(11, 0, 0, 0); // Reprise à 11h00
-    const assigned = [];
-    let unassigned = [...interleaved];
-    while (unassigned.length > 0) {
-      let teamsBusy = new Set();
-      for (let p = 1; p <= 4; p++) {
-        const idx = unassigned.findIndex(
-          (m) => !teamsBusy.has(m.homeTeamId) && !teamsBusy.has(m.awayTeamId)
-        );
-        if (idx !== -1) {
-          const match = unassigned[idx];
-          match.time = currentTime
-            .toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" })
-            .replace(":", "h");
-          match.pitch =
-            p === 4
-              ? "Terrain GITEM"
-              : p === 3
-              ? "Terrain INTERMARCHE"
-              : p === 2
-              ? "Terrain BAZARLAND"
-              : "Terrain NUENO TRUCKS Pyrénées";
-          teamsBusy.add(match.homeTeamId);
-          teamsBusy.add(match.awayTeamId);
-          assigned.push(match);
-          unassigned.splice(idx, 1);
-        }
-      }
-      currentTime.setMinutes(currentTime.getMinutes() + 20);
-
-      // Pause repas APRÈS le match de 12h00 (donc quand l'heure calculée est 12h20)
-      if (currentTime.getHours() === 12 && currentTime.getMinutes() > 0) {
-        currentTime.setHours(13, 0, 0, 0);
-      }
-    }
-    const finalMatches = [...matches.filter((m) => m.phase !== 2), ...assigned];
-    setMatches(finalMatches);
-    saveToCloud({ matches: finalMatches });
-    setActiveTab("matches");
-  };
-
-  const generateBarragesU13 = () => {
-    const p1Matches = matches.filter((m) => m.phase === 1 || !m.phase);
-    if (p1Matches.length === 0 || !p1Matches.every((m) => m.isPlayed)) {
-      setKoError("Terminez la Phase 1 d'abord !");
-      setTimeout(() => setKoError(null), 5000);
-      return;
-    }
-
-    const A = standingsPhase1[groups[0].id] || [];
-    const B = standingsPhase1[groups[1].id] || [];
-    const C = standingsPhase1[groups[2].id] || [];
-    const thirds = [A[2], B[2], C[2]]
-      .filter(Boolean)
-      .sort(sortTeamsAcrossGroups);
-
-    if (thirds.length < 3) {
-      setKoError("Équipes manquantes pour le barrage.");
-      setTimeout(() => setKoError(null), 5000);
-      return;
-    }
-
-    const newMatch = {
-      id: `ko_bar_1_${Date.now()}`,
-      round: "barrages",
-      stage: "Barrages",
-      label: "Barrage",
-      homeTeamId: thirds[1].id,
-      awayTeamId: thirds[2].id,
-      homeScore: null,
-      awayScore: null,
-      isPlayed: false,
-      matchIndex: 1,
-      time: "17h20",
-      pitch: "Terrain NUENO TRUCKS Pyrénées",
-    };
-
-    const updatedKo = [
-      ...knockoutMatches.filter((m) => m.stage !== "Barrages"),
-      newMatch,
-    ];
-    setKnockoutMatches(updatedKo);
-    saveToCloud({ knockoutMatches: updatedKo });
-    setKoError(null);
-  };
-
-  const generateQuartersU13 = () => {
-    const barrage = knockoutMatches.find((m) => m.stage === "Barrages");
-    if (!barrage || !barrage.isPlayed || getMatchWinner(barrage) === null) {
-      setKoError("Terminez le Barrage d'abord !");
-      setTimeout(() => setKoError(null), 5000);
-      return;
-    }
-
-    const A = standingsPhase1[groups[0].id] || [];
-    const B = standingsPhase1[groups[1].id] || [];
-    const C = standingsPhase1[groups[2].id] || [];
-    const firsts = [A[0], B[0], C[0]]
-      .filter(Boolean)
-      .sort(sortTeamsAcrossGroups);
-    const seconds = [A[1], B[1], C[1]]
-      .filter(Boolean)
-      .sort(sortTeamsAcrossGroups);
-    const thirds = [A[2], B[2], C[2]]
-      .filter(Boolean)
-      .sort(sortTeamsAcrossGroups);
-
-    const wBar = getMatchWinner(barrage);
-
-    const newMatches = [
-      {
-        id: `ko_qf1_${Date.now()}`,
-        round: "quarters",
-        stage: "Quarts de finale",
-        label: "Q1 (P)",
-        homeTeamId: firsts[0].id,
-        awayTeamId: wBar,
-        homeScore: null,
-        awayScore: null,
-        isPlayed: false,
-        matchIndex: 1,
-        time: "18h00",
-        pitch: "Terrain NUENO TRUCKS Pyrénées",
-      },
-      {
-        id: `ko_qf2_${Date.now() + 1}`,
-        round: "quarters",
-        stage: "Quarts de finale",
-        label: "Q2 (P)",
-        homeTeamId: firsts[1].id,
-        awayTeamId: thirds[0].id,
-        homeScore: null,
-        awayScore: null,
-        isPlayed: false,
-        matchIndex: 2,
-        time: "18h00",
-        pitch: "Terrain BAZARLAND",
-      },
-      {
-        id: `ko_qf3_${Date.now() + 2}`,
-        round: "quarters",
-        stage: "Quarts de finale",
-        label: "Q3 (P)",
-        homeTeamId: firsts[2].id,
-        awayTeamId: seconds[2].id,
-        homeScore: null,
-        awayScore: null,
-        isPlayed: false,
-        matchIndex: 3,
-        time: "18h20",
-        pitch: "Terrain NUENO TRUCKS Pyrénées",
-      },
-      {
-        id: `ko_qf4_${Date.now() + 3}`,
-        round: "quarters",
-        stage: "Quarts de finale",
-        label: "Q4 (P)",
-        homeTeamId: seconds[0].id,
-        awayTeamId: seconds[1].id,
-        homeScore: null,
-        awayScore: null,
-        isPlayed: false,
-        matchIndex: 4,
-        time: "18h20",
-        pitch: "Terrain BAZARLAND",
-      },
-    ];
-
-    const updatedKo = [
-      ...knockoutMatches.filter((m) => m.stage !== "Quarts de finale"),
-      ...newMatches,
-    ];
-    setKnockoutMatches(updatedKo);
-    saveToCloud({ knockoutMatches: updatedKo });
-    setKoError(null);
-  };
-
-  const generateSemis = () => {
-    const p2Matches = matches.filter((m) => m.phase === 2);
-    if (
-      activeCategory === "U11" &&
-      (phase2Groups.length === 0 ||
-        p2Matches.length === 0 ||
-        !p2Matches.every((m) => m.isPlayed))
-    ) {
-      setKoError("Terminez la Phase 2 d'abord !");
-      setTimeout(() => setKoError(null), 5000);
-      return;
-    }
-
-    let newMatches = [];
-    const E = standingsPhase2["gE"] || [];
-    const F = standingsPhase2["gF"] || [];
-    const G = standingsPhase2["gG"] || [];
-    const H = standingsPhase2["gH"] || [];
-
-    if (activeCategory === "U11") {
-      newMatches = [
-        // 13h40 : Ligue Europa et 13-16
-        {
-          id: `ko_sf3_${Date.now() + 2}`,
-          round: "semis",
-          stage: "Demi-finales",
-          label: "Demi Ligue Europa 1",
-          homeTeamId: G[0].id,
-          awayTeamId: H[1].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 3,
-          time: "13h40",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-        {
-          id: `ko_sf4_${Date.now() + 3}`,
-          round: "semis",
-          stage: "Demi-finales",
-          label: "Demi Ligue Europa 2",
-          homeTeamId: H[0].id,
-          awayTeamId: G[1].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 4,
-          time: "13h40",
-          pitch: "Terrain BAZARLAND",
-        },
-        {
-          id: `ko_cl_1314_${Date.now() + 6}`,
-          round: "semis",
-          stage: "Matchs de Classement",
-          label: "Places 13-14",
-          homeTeamId: G[2].id,
-          awayTeamId: H[2].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 13,
-          finalRankLoser: 14,
-          time: "13h40",
-          pitch: "Terrain INTERMARCHE",
-        },
-        {
-          id: `ko_cl_1516_${Date.now() + 7}`,
-          round: "semis",
-          stage: "Matchs de Classement",
-          label: "Places 15-16",
-          homeTeamId: G[3].id,
-          awayTeamId: H[3].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 15,
-          finalRankLoser: 16,
-          time: "13h40",
-          pitch: "Terrain GITEM",
-        },
-
-        // 14h00 : LdC et 5-8
-        {
-          id: `ko_sf1_${Date.now()}`,
-          round: "semis",
-          stage: "Demi-finales",
-          label: "Demi Ligue des Champions 1",
-          homeTeamId: E[0].id,
-          awayTeamId: F[1].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 1,
-          time: "14h00",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-        {
-          id: `ko_sf2_${Date.now() + 1}`,
-          round: "semis",
-          stage: "Demi-finales",
-          label: "Demi Ligue des Champions 2",
-          homeTeamId: F[0].id,
-          awayTeamId: E[1].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 2,
-          time: "14h00",
-          pitch: "Terrain BAZARLAND",
-        },
-        {
-          id: `ko_cl_56_${Date.now() + 4}`,
-          round: "semis",
-          stage: "Matchs de Classement",
-          label: "Places 5-6",
-          homeTeamId: E[2].id,
-          awayTeamId: F[2].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 5,
-          finalRankLoser: 6,
-          time: "14h00",
-          pitch: "Terrain INTERMARCHE",
-        },
-        {
-          id: `ko_cl_78_${Date.now() + 5}`,
-          round: "semis",
-          stage: "Matchs de Classement",
-          label: "Places 7-8",
-          homeTeamId: E[3].id,
-          awayTeamId: F[3].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 7,
-          finalRankLoser: 8,
-          time: "14h00",
-          pitch: "Terrain GITEM",
-        },
-      ];
-    } else {
-      // U13 Knockouts from Quarters
-      const qfs = knockoutMatches
-        .filter((m) => m.stage === "Quarts de finale")
-        .sort((a, b) => a.matchIndex - b.matchIndex);
-
-      if (
-        qfs.length < 4 ||
-        !qfs.every((m) => m.isPlayed && getMatchWinner(m) !== null)
-      ) {
-        setKoError("Terminez les Quarts de finale d'abord !");
-        setTimeout(() => setKoError(null), 5000);
-        return;
-      }
-
-      const barrage = knockoutMatches.find((m) => m.stage === "Barrages");
-      const lBar = getMatchLoser(barrage);
-
-      const A = standingsPhase1[groups[0].id] || [];
-      const B = standingsPhase1[groups[1].id] || [];
-      const C = standingsPhase1[groups[2].id] || [];
-      const fourths = [A[3], B[3], C[3]]
-        .filter(Boolean)
-        .sort(sortTeamsAcrossGroups);
-
-      newMatches = [
-        // Demis Secondaires (Consolante)
-        {
-          id: `ko_sf_s1_${Date.now() + 4}`,
-          round: "semis",
-          stage: "Demi-finales",
-          label: "Demi Secondaire 1",
-          homeTeamId: lBar,
-          awayTeamId: fourths[2].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 5,
-          time: "18h40",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-        {
-          id: `ko_sf_s2_${Date.now() + 5}`,
-          round: "semis",
-          stage: "Demi-finales",
-          label: "Demi Secondaire 2",
-          homeTeamId: fourths[0].id,
-          awayTeamId: fourths[1].id,
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 6,
-          time: "18h40",
-          pitch: "Terrain BAZARLAND",
-        },
-        // Demis Principales
-        {
-          id: `ko_sf1_${Date.now()}`,
-          round: "semis",
-          stage: "Demi-finales",
-          label: "Demi Principale 1",
-          homeTeamId: getMatchWinner(qfs[0]),
-          awayTeamId: getMatchWinner(qfs[2]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 1,
-          time: "19h00",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-        {
-          id: `ko_sf2_${Date.now() + 1}`,
-          round: "semis",
-          stage: "Demi-finales",
-          label: "Demi Principale 2",
-          homeTeamId: getMatchWinner(qfs[1]),
-          awayTeamId: getMatchWinner(qfs[3]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 2,
-          time: "19h20",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-        // Matchs de Classement (Perdants Quarts)
-        {
-          id: `ko_cl_58_1_${Date.now() + 2}`,
-          round: "semis",
-          stage: "Matchs de Classement",
-          label: "Croisé 5-8 (1)",
-          homeTeamId: getMatchLoser(qfs[0]),
-          awayTeamId: getMatchLoser(qfs[2]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 3,
-          time: "19h00",
-          pitch: "Terrain BAZARLAND",
-        },
-        {
-          id: `ko_cl_58_2_${Date.now() + 3}`,
-          round: "semis",
-          stage: "Matchs de Classement",
-          label: "Croisé 5-8 (2)",
-          homeTeamId: getMatchLoser(qfs[1]),
-          awayTeamId: getMatchLoser(qfs[3]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          matchIndex: 4,
-          time: "19h00",
-          pitch: "Terrain INTERMARCHE",
-        },
-      ];
-    }
-
-    // Nettoyage robuste pour supprimer toutes traces de l'ancienne nomenclature
-    const updatedKo = [
-      ...knockoutMatches.filter(
-        (m) =>
-          m.round !== "semis" &&
-          m.stage !== "Demi-finales" &&
-          m.stage !== "Matchs de Classement" &&
-          !(m.time === "13h40" || m.time === "14h00")
-      ),
-      ...newMatches,
-    ];
-
-    setKnockoutMatches(updatedKo);
-    saveToCloud({ knockoutMatches: updatedKo });
-    setKoError(null);
-  };
-
-  const generateFinals = () => {
-    let newMatches = [];
-
-    if (activeCategory === "U11") {
-      // Ne sélectionne que les demis (ignorant les matchs de classement)
-      const sfs = knockoutMatches
-        .filter((m) => m.label && m.label.startsWith("Demi"))
-        .sort((a, b) => (a.matchIndex || 0) - (b.matchIndex || 0));
-
-      if (
-        sfs.length === 0 ||
-        !sfs.every((m) => m.isPlayed && getMatchWinner(m) !== null)
-      ) {
-        setKoError(
-          "Veuillez terminer les Demi-finales (et Tirs au But éventuels) d'abord."
-        );
-        setTimeout(() => setKoError(null), 5000);
-        return;
-      }
-
-      newMatches = [
-        // 14h20
-        {
-          id: `ko_f3_${Date.now() + 2}`,
-          round: "finals",
-          stage: "Finales",
-          label: "Finale Ligue Europa (9-10)",
-          homeTeamId: getMatchWinner(sfs[2]),
-          awayTeamId: getMatchWinner(sfs[3]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 9,
-          finalRankLoser: 10,
-          time: "14h20",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-        {
-          id: `ko_f4_${Date.now() + 3}`,
-          round: "finals",
-          stage: "Matchs de Classement",
-          label: "Places 11-12",
-          homeTeamId: getMatchLoser(sfs[2]),
-          awayTeamId: getMatchLoser(sfs[3]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 11,
-          finalRankLoser: 12,
-          time: "14h20",
-          pitch: "Terrain BAZARLAND",
-        },
-        {
-          id: `ko_f2_${Date.now() + 1}`,
-          round: "finals",
-          stage: "Matchs de Classement",
-          label: "Places 3-4",
-          homeTeamId: getMatchLoser(sfs[0]),
-          awayTeamId: getMatchLoser(sfs[1]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 3,
-          finalRankLoser: 4,
-          time: "14h20",
-          pitch: "Terrain INTERMARCHE",
-        },
-
-        // 14h40
-        {
-          id: `ko_f1_${Date.now()}`,
-          round: "finals",
-          stage: "Finales",
-          label: "Finale Ligue des Champions (1-2)",
-          homeTeamId: getMatchWinner(sfs[0]),
-          awayTeamId: getMatchWinner(sfs[1]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 1,
-          finalRankLoser: 2,
-          time: "14h40",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-      ];
-    } else {
-      // U13 Finals logic
-      const semisP = knockoutMatches
-        .filter((m) => m.label.startsWith("Demi Principale"))
-        .sort((a, b) => a.matchIndex - b.matchIndex);
-      const croises = knockoutMatches
-        .filter((m) => m.label.startsWith("Croisé 5-8"))
-        .sort((a, b) => a.matchIndex - b.matchIndex);
-      const semisS = knockoutMatches
-        .filter((m) => m.label.startsWith("Demi Secondaire"))
-        .sort((a, b) => a.matchIndex - b.matchIndex);
-
-      if (
-        semisP.length < 2 ||
-        croises.length < 2 ||
-        semisS.length < 2 ||
-        !semisP.every((m) => m.isPlayed && getMatchWinner(m) !== null) ||
-        !croises.every((m) => m.isPlayed && getMatchWinner(m) !== null) ||
-        !semisS.every((m) => m.isPlayed && getMatchWinner(m) !== null)
-      ) {
-        setKoError("Veuillez terminer toutes les Demi-finales d'abord.");
-        setTimeout(() => setKoError(null), 5000);
-        return;
-      }
-
-      newMatches = [
-        // Finales (S)
-        {
-          id: `ko_f_910_${Date.now() + 1}`,
-          round: "finals",
-          stage: "Finales",
-          label: "Finale Secondaire (9-10)",
-          homeTeamId: getMatchWinner(semisS[0]),
-          awayTeamId: getMatchWinner(semisS[1]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 9,
-          finalRankLoser: 10,
-          time: "19h20",
-          pitch: "Terrain BAZARLAND",
-        },
-        {
-          id: `ko_f_1112_${Date.now()}`,
-          round: "finals",
-          stage: "Matchs de Classement",
-          label: "Places 11-12",
-          homeTeamId: getMatchLoser(semisS[0]),
-          awayTeamId: getMatchLoser(semisS[1]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 11,
-          finalRankLoser: 12,
-          time: "19h20",
-          pitch: "Terrain INTERMARCHE",
-        },
-        // Matchs de classement (Principal)
-        {
-          id: `ko_f_34_${Date.now() + 4}`,
-          round: "finals",
-          stage: "Matchs de Classement",
-          label: "Places 3-4",
-          homeTeamId: getMatchLoser(semisP[0]),
-          awayTeamId: getMatchLoser(semisP[1]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 3,
-          finalRankLoser: 4,
-          time: "19h40",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-        {
-          id: `ko_f_56_${Date.now() + 3}`,
-          round: "finals",
-          stage: "Matchs de Classement",
-          label: "Places 5-6",
-          homeTeamId: getMatchWinner(croises[0]),
-          awayTeamId: getMatchWinner(croises[1]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 5,
-          finalRankLoser: 6,
-          time: "19h40",
-          pitch: "Terrain BAZARLAND",
-        },
-        {
-          id: `ko_f_78_${Date.now() + 2}`,
-          round: "finals",
-          stage: "Matchs de Classement",
-          label: "Places 7-8",
-          homeTeamId: getMatchLoser(croises[0]),
-          awayTeamId: getMatchLoser(croises[1]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 7,
-          finalRankLoser: 8,
-          time: "19h40",
-          pitch: "Terrain INTERMARCHE",
-        },
-        // Finales (P)
-        {
-          id: `ko_f_12_${Date.now() + 5}`,
-          round: "finals",
-          stage: "Finales",
-          label: "Finale Principale (1-2)",
-          homeTeamId: getMatchWinner(semisP[0]),
-          awayTeamId: getMatchWinner(semisP[1]),
-          homeScore: null,
-          awayScore: null,
-          isPlayed: false,
-          finalRankWinner: 1,
-          finalRankLoser: 2,
-          time: "20h00",
-          pitch: "Terrain NUENO TRUCKS Pyrénées",
-        },
-      ];
-    }
-
-    // Nettoyage robuste
-    const updatedKo = [
-      ...knockoutMatches.filter(
-        (m) =>
-          m.round !== "finals" &&
-          m.stage !== "Finales" &&
-          !(m.time === "14h20" || m.time === "14h40")
-      ),
-      ...newMatches,
-    ];
-
-    setKnockoutMatches(updatedKo);
-    saveToCloud({ knockoutMatches: updatedKo });
-    setKoError(null);
-  };
-
-  const getTeamName = (id) =>
-    teams.find((t) => t.id === id)?.name || "Équipe supprimée";
-  const getTeamNameWithGroup = (id) => {
-    if (id === "Égalité (Tirs au but requis)" || id === "Égalité") return id;
-    const team = teams.find((t) => t.id === id);
-    if (!team) return "Équipe supprimée";
-    const p1Group = groups.find((g) => g.id === team.groupId);
-    const p2Group = phase2Groups.find((g) => g.id === team.phase2GroupId);
-    // Priorité à l'affichage de la poule Phase 2 si elle existe
-    return `${team.name} (${
-      p2Group ? p2Group.name.substring(0, 7) : p1Group ? p1Group.name : "?"
-    })`;
-  };
-
-  // --- RENDUS DES ONGLETS ---
-  const renderRules = () => (
-    <div className="space-y-6 pb-8">
-      <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm text-center">
-        <h2 className="text-xl font-bold text-slate-800 mb-2">
-          Règlement du Tournoi
-        </h2>
-        <p className="text-slate-500 text-sm mb-6">
-          Vous pouvez zoomer sur les documents en pinçant l'écran avec vos
-          doigts.
-        </p>
-        <div className="space-y-4 max-w-2xl mx-auto">
-          <img
-            src="https://i.imgur.com/aNrihQ7.png"
-            alt="Règlement Page 1"
-            className="w-full h-auto rounded-lg border border-slate-200 shadow-sm"
-            style={{ touchAction: "pan-x pan-y pinch-zoom" }}
-          />
-          <img
-            src="https://i.imgur.com/uMqvtLz.png"
-            alt="Règlement Page 2"
-            className="w-full h-auto rounded-lg border border-slate-200 shadow-sm"
-            style={{ touchAction: "pan-x pan-y pinch-zoom" }}
-          />
-        </div>
-      </div>
-    </div>
-  );
-
-  const renderStandings = (title, standingsData, groupsData) => (
-    <div className="space-y-8 mt-6">
-      <h2 className="text-2xl font-black text-purple-900 border-b-2 border-purple-200 pb-2">
-        {title}
-      </h2>
-      {groupsData.length === 0 && (
-        <p className="text-slate-500 italic">
-          Générez d'abord cette phase pour voir les poules.
-        </p>
-      )}
-      {groupsData.map((group) => (
-        <div
-          key={group.id}
-          className="overflow-x-auto bg-white rounded-xl shadow-sm border border-slate-200"
-        >
-          <div className="px-4 py-3 bg-purple-800 text-white font-bold rounded-t-xl">
-            {group.name}
-          </div>
-          <table className="w-full text-sm text-left text-slate-700">
-            <thead className="text-xs text-slate-500 uppercase bg-slate-50 border-b border-slate-200">
-              <tr>
-                <th className="px-4 py-3">Pos</th>
-                <th className="px-4 py-3">Équipe</th>
-                <th className="px-4 py-3 text-center">Pts</th>
-                <th className="px-4 py-3 text-center">J</th>
-                <th className="px-4 py-3 text-center hidden sm:table-cell">
-                  G
-                </th>
-                <th className="px-4 py-3 text-center hidden sm:table-cell">
-                  N
-                </th>
-                <th className="px-4 py-3 text-center hidden sm:table-cell">
-                  P
-                </th>
-                <th className="px-4 py-3 text-center">Diff</th>
-              </tr>
-            </thead>
-            <tbody>
-              {(standingsData[group.id] || []).map((team, index) => (
-                <tr
-                  key={team.id}
-                  className="border-b border-slate-100 hover:bg-slate-50 last:border-0"
-                >
-                  <td className="px-4 py-3 font-bold">{index + 1}</td>
-                  <td className="px-4 py-3 font-medium">{team.name}</td>
-                  <td className="px-4 py-3 text-center font-bold text-purple-700">
-                    {team.points}
-                  </td>
-                  <td className="px-4 py-3 text-center">{team.played}</td>
-                  <td className="px-4 py-3 text-center hidden sm:table-cell text-green-600">
-                    {team.won}
-                  </td>
-                  <td className="px-4 py-3 text-center hidden sm:table-cell text-slate-400">
-                    {team.drawn}
-                  </td>
-                  <td className="px-4 py-3 text-center hidden sm:table-cell text-red-500">
-                    {team.lost}
-                  </td>
-                  <td className="px-4 py-3 text-center font-medium">
-                    <span
-                      className={
-                        team.goalDifference > 0
-                          ? "text-green-600"
-                          : team.goalDifference < 0
-                          ? "text-red-500"
-                          : "text-slate-500"
-                      }
-                    >
-                      {team.goalDifference > 0 ? "+" : ""}
-                      {team.goalDifference}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+const Title = ({ children, right }) => (
+  <div className="flex flex-wrap items-center justify-between gap-3 mb-5">
+    <h2 className="d text-3xl sm:text-4xl t-dark">{children}</h2>
+    {right}
+  </div>
+);
+
+const SponsorRail = ({ onSelect }) => (
+  <div className="fixed bottom-0 inset-x-0 z-30 bg-white border-t-4 overflow-hidden" style={{ borderColor: "#432a82" }}>
+    <div className="rail flex w-max">
+      {[...SPONSORS, ...SPONSORS].map((s, i) => (
+        <button key={i} onClick={() => onSelect(s)} tabIndex={i < SPONSORS.length ? 0 : -1}
+          aria-hidden={i >= SPONSORS.length} aria-label={`Partenaire ${s.name}`} className="shrink-0 px-5 py-2">
+          <img src={s.img} alt="" className="object-contain" style={{ height: 50, maxWidth: 170 }} />
+        </button>
       ))}
     </div>
+  </div>
+);
+
+const SponsorModal = ({ sponsor, onClose }) =>
+  sponsor && (
+    <Modal title={sponsor.name} onClose={onClose}>
+      <img src={sponsor.img} alt="" className="mx-auto object-contain mb-5" style={{ maxHeight: 220 }} />
+      <a href={sponsor.link} target="_blank" rel="noopener noreferrer"
+        className="block text-center rounded-lg px-4 py-3 font-semibold text-white" style={{ background: "#432a82" }}>
+        Visiter le site
+      </a>
+    </Modal>
   );
 
-  const renderMatchesList = (phaseMatches) => {
-    if (phaseMatches.length === 0)
-      return <p className="text-slate-500 italic">Aucun match généré.</p>;
+// --- MATCHS ---
+const TONES = {
+  home: { on: "b-bar border-transparent text-white", off: "b-soft l t-dark" },
+  away: { on: "bg-teal-700 border-teal-700 text-white", off: "bg-teal-50 border-teal-300 text-teal-900" },
+};
+const NUMBERS = [...Array.from({ length: 14 }, (_, i) => String(i + 1)), "csc"];
+const scorerLabel = (num, n) => (num === "csc" ? "CSC" : `n° ${num}`) + (n > 1 ? ` (${n})` : "");
+const scorersText = (s) => scorerEntries(s).map(([num, n]) => scorerLabel(num, n)).join(", ");
 
-    const sortedMatches = [...phaseMatches].sort((a, b) => {
-      const timeA = a.time || "";
-      const timeB = b.time || "";
-      if (timeA !== timeB) return timeA.localeCompare(timeB);
-      const pitchA = a.pitch || "";
-      const pitchB = b.pitch || "";
-      return pitchA.localeCompare(pitchB);
-    });
-
-    const matchesByTime = {};
-    sortedMatches.forEach((m) => {
-      const t = m.time || "Non défini";
-      if (!matchesByTime[t]) matchesByTime[t] = [];
-      matchesByTime[t].push(m);
-    });
-
-    return (
-      <div className="space-y-6 mt-6">
-        {Object.entries(matchesByTime).map(([time, timeMatches]) => {
-          const showPauseU13 =
-            activeCategory === "U13" &&
-            time === "17h00" &&
-            phaseMatches[0].phase === 1;
-          const showPauseU11 =
-            activeCategory === "U11" &&
-            time === "13h00" &&
-            phaseMatches[0].phase === 2;
-
-          return (
-            <React.Fragment key={time}>
-              {showPauseU11 && (
-                <div className="flex justify-center items-center py-3 px-4 bg-orange-50 border border-orange-200 text-orange-800 font-bold rounded-xl mb-4 shadow-sm">
-                  🍽️ Pause Repas (12h20 - 13h00) 🍽️
-                </div>
-              )}
-              <div className="space-y-3">
-                <h3 className="font-bold text-lg text-slate-800 border-b pb-2 flex items-center">
-                  <Clock size={18} className="mr-2 text-purple-600" /> Heure :{" "}
-                  {time}
-                </h3>
-                <div className="grid gap-3">
-                  {timeMatches.map((match) => (
-                    <div
-                      key={match.id}
-                      className={`flex flex-col p-4 bg-white rounded-xl border ${
-                        match.isPlayed
-                          ? "border-green-200 bg-green-50/30"
-                          : "border-slate-200"
-                      } shadow-sm`}
-                    >
-                      {match.pitch && (
-                        <div className="flex justify-center items-center text-xs font-semibold text-purple-700 mb-3 bg-purple-100 rounded-full px-3 py-1 w-max mx-auto">
-                          <PitchDisplay pitch={match.pitch} />
-                        </div>
-                      )}
-                      <div className="flex flex-col sm:flex-row items-center justify-between">
-                        <div className="flex-1 text-right font-medium text-slate-800 pr-4">
-                          {getTeamNameWithGroup(match.homeTeamId)}
-                        </div>
-                        <div className="flex items-center space-x-3 my-3 sm:my-0 bg-slate-100 px-4 py-2 rounded-lg">
-                          {isAdmin ? (
-                            <>
-                              <input
-                                type="number"
-                                value={match.homeScore ?? ""}
-                                onChange={(e) =>
-                                  handleScoreChange(
-                                    match.id,
-                                    "homeScore",
-                                    e.target.value
-                                  )
-                                }
-                                className="w-12 h-10 text-center font-bold text-lg rounded bg-white border border-slate-300 outline-none"
-                                placeholder="-"
-                              />
-                              <span className="text-slate-400 font-bold">
-                                :
-                              </span>
-                              <input
-                                type="number"
-                                value={match.awayScore ?? ""}
-                                onChange={(e) =>
-                                  handleScoreChange(
-                                    match.id,
-                                    "awayScore",
-                                    e.target.value
-                                  )
-                                }
-                                className="w-12 h-10 text-center font-bold text-lg rounded bg-white border border-slate-300 outline-none"
-                                placeholder="-"
-                              />
-                            </>
-                          ) : (
-                            <div className="flex items-center space-x-2 font-bold text-xl text-slate-800 px-4">
-                              <span>{match.homeScore ?? "-"}</span>
-                              <span className="text-slate-400">:</span>
-                              <span>{match.awayScore ?? "-"}</span>
-                            </div>
-                          )}
-                        </div>
-                        <div className="flex-1 text-left font-medium text-slate-800 pl-4 flex justify-between items-center">
-                          <span>{getTeamNameWithGroup(match.awayTeamId)}</span>
-                          {isAdmin && match.isPlayed && (
-                            <button
-                              onClick={() => resetMatch(match.id)}
-                              className="text-slate-400 hover:text-red-500 p-1 ml-4"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-              {showPauseU13 && (
-                <div className="flex justify-center items-center py-3 px-4 bg-orange-50 border border-orange-200 text-orange-800 font-bold rounded-xl mt-4 shadow-sm">
-                  ☕ Barrage (17h20) et Pause - Début des phases finales à 18h00
-                  ☕
-                </div>
-              )}
-            </React.Fragment>
-          );
-        })}
-      </div>
-    );
+const ScorerPad = ({ side, team, scorers, score, onChange }) => {
+  const total = scorerTotal(scorers);
+  const add = (num, delta) => {
+    const next = { ...scorers, [num]: Math.max(0, (scorers[num] || 0) + delta) };
+    if (!next[num]) delete next[num];
+    onChange(next);
   };
-
-  if (!activeCategory) {
-    return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4">
-        <img
-          src="https://i.imgur.com/syGnFy0.png"
-          alt="Logo FC La Ribère"
-          className="w-32 h-32 mb-6 rounded-full bg-white object-contain p-2 border border-purple-200 shadow-md"
-        />
-        <h1 className="text-3xl sm:text-4xl font-bold text-purple-900 mb-2 text-center">
-          Challenge Guy TOUYA 2026
-        </h1>
-        <p className="text-slate-500 mb-10 text-center text-lg">
-          Sélectionnez la catégorie du tournoi
-        </p>
-
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 w-full max-w-lg">
-          <button
-            onClick={() => selectCategory("U11")}
-            className="py-8 bg-purple-700 hover:bg-purple-800 text-white rounded-2xl shadow-xl transition-transform hover:scale-105 flex flex-col items-center justify-center space-y-3"
-          >
-            <Trophy size={40} className="text-purple-200" />
-            <span className="text-3xl font-bold tracking-wider">U11</span>
-          </button>
-
-          <button
-            onClick={() => selectCategory("U13")}
-            className="py-8 bg-yellow-500 hover:bg-yellow-600 text-white rounded-2xl shadow-xl transition-transform hover:scale-105 flex flex-col items-center justify-center space-y-3"
-          >
-            <Trophy size={40} className="text-yellow-100" />
-            <span className="text-3xl font-bold tracking-wider">U13</span>
-          </button>
-        </div>
-      </div>
-    );
-  }
-
   return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-900 pb-12 relative">
-      <header className="bg-white text-purple-900 sticky top-0 z-10 shadow-md border-b border-purple-100">
-        <div className="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center space-x-2 sm:space-x-3">
-            <button
-              onClick={() => setActiveCategory(null)}
-              className="p-1.5 sm:p-2 text-slate-400 hover:text-purple-700 hover:bg-purple-50 rounded-full transition-colors mr-1"
-            >
-              <ChevronLeft size={24} />
-            </button>
-            <img
-              src="https://i.imgur.com/syGnFy0.png"
-              alt="Logo FC La Ribère"
-              referrerPolicy="no-referrer"
-              className="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-white object-contain p-0.5 border border-purple-200"
-            />
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight hidden sm:block">
-              Challenge Guy TOUYA{" "}
-              <span className="text-purple-600 ml-1">{activeCategory}</span>
-            </h1>
-            <h1 className="text-lg sm:text-xl font-bold tracking-tight sm:hidden">
-              TOUYA{" "}
-              <span className="text-purple-600 ml-1">{activeCategory}</span>
-            </h1>
-          </div>
-          <div className="flex items-center space-x-3">
-            <div className="flex items-center space-x-1 text-xs font-medium text-slate-500">
-              {isSyncing ? (
-                <Loader2 size={14} className="animate-spin text-purple-500" />
-              ) : (
-                <Cloud size={14} className="text-green-500" />
-              )}
-              <span className="hidden sm:inline">
-                {isSyncing ? "Synchronisation..." : "En ligne"}
-              </span>
-            </div>
+    <div className="min-w-0">
+      <p className={`font-semibold text-sm rounded-lg px-3 py-1.5 mb-2 ${TONES[side].on}`}>{team.name}</p>
+      <div className="grid grid-cols-5 gap-1.5">
+        {NUMBERS.map((num) => (
+          <button key={num} onClick={() => add(num, 1)}
+            aria-label={num === "csc" ? `But contre son camp en faveur de ${team.name}` : `But du numéro ${num}, ${team.name}`}
+            className={`d n h-11 rounded-lg border text-lg ${TONES[side][scorers[num] ? "on" : "off"]}`}>
+            {num === "csc" ? "CSC" : num}
+          </button>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-1.5 mt-2">
+        {scorerEntries(scorers).map(([num, n]) => (
+          <button key={num} onClick={() => add(num, -1)} aria-label={`Retirer un but : ${scorerLabel(num, 1)}`}
+            className={`flex items-center gap-1 text-xs font-semibold rounded-lg border px-2 py-1.5 ${TONES[side].off}`}>
+            {scorerLabel(num, n)} <X size={13} />
+          </button>
+        ))}
+      </div>
+      {total > 0 && total !== (score ?? 0) && (
+        <p className="text-xs font-semibold text-red-700 mt-2">
+          Buts attribués : {total}, score saisi : {score ?? "aucun"}
+        </p>
+      )}
+    </div>
+  );
+};
 
-            <button
-              onClick={handleToggleAdmin}
-              className={`flex items-center space-x-2 px-3 py-1.5 rounded-full text-sm font-medium transition-colors ${
-                isAdmin
-                  ? "bg-purple-100 text-purple-800"
-                  : "bg-slate-100 text-slate-600"
-              }`}
-            >
-              {isAdmin ? <Unlock size={14} /> : <Lock size={14} />}
-              <span className="hidden sm:inline">
-                {isAdmin ? "Mode Admin" : "Vue Publique"}
-              </span>
-            </button>
-          </div>
-        </div>
-        <div className="max-w-5xl mx-auto px-4 flex space-x-1 overflow-x-auto hide-scrollbar">
-          <button
-            onClick={() => setActiveTab("standings")}
-            className={`px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap ${
-              activeTab === "standings"
-                ? "border-purple-700 text-purple-800"
-                : "border-transparent text-slate-500"
-            }`}
-          >
-            Poules
-          </button>
-          <button
-            onClick={() => setActiveTab("matches")}
-            className={`px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap ${
-              activeTab === "matches"
-                ? "border-purple-700 text-purple-800"
-                : "border-transparent text-slate-500"
-            }`}
-          >
-            Matchs
-          </button>
-          <button
-            onClick={() => setActiveTab("knockouts")}
-            className={`px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap flex items-center ${
-              activeTab === "knockouts"
-                ? "border-purple-700 text-purple-800"
-                : "border-transparent text-slate-500"
-            }`}
-          >
-            <GitMerge size={14} className="mr-1.5" /> Phases Finales
-          </button>
-          <button
-            onClick={() => setActiveTab("rules")}
-            className={`px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap flex items-center ${
-              activeTab === "rules"
-                ? "border-purple-700 text-purple-800"
-                : "border-transparent text-slate-500"
-            }`}
-          >
-            <FileText size={14} className="mr-1.5" /> Règlement
-          </button>
-          {isAdmin && (
-            <button
-              onClick={() => setActiveTab("settings")}
-              className={`px-4 py-3 text-sm font-medium border-b-2 whitespace-nowrap flex items-center ${
-                activeTab === "settings"
-                  ? "border-yellow-500 text-yellow-600"
-                  : "border-transparent text-slate-500"
-              }`}
-            >
-              <Settings size={14} className="mr-1.5" /> Admin
+const ScoreInput = ({ value, label, small, onSave }) => {
+  const [text, setText] = useState(value ?? "");
+  useEffect(() => setText(value ?? ""), [value]);
+  return (
+    <input type="number" min="0" inputMode="numeric" aria-label={label} value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        const n = parseInt(e.target.value, 10);
+        onSave(Number.isNaN(n) || n < 0 ? null : n);
+      }}
+      className={`d n text-center bg-white border-2 l rounded-lg ${small ? "w-11 h-9" : "w-14 h-14 text-3xl"}`} />
+  );
+};
+
+const Side = ({ team, text, winner }) => (
+  <div className="flex-1 min-w-0 flex flex-col items-center gap-1.5 text-center">
+    {team ? <Logo team={team} size={44} /> : <span className="h-11 w-11 rounded-full border-2 border-dashed border-slate-300" />}
+    <span className={`text-sm leading-tight ${team ? (winner ? "font-bold" : "font-semibold") : "text-slate-600"}`}>
+      {team ? team.name : text}
+    </span>
+  </div>
+);
+
+const MatchCard = ({ m, teams, isAdmin, save, saveEdit }) => {
+  const [open, setOpen] = useState(false);
+  const [time, setTime] = useState(m.time);
+  useEffect(() => setTime(m.time), [m.time]);
+  const home = teams[m.homeId];
+  const away = teams[m.awayId];
+  const editable = isAdmin && home && away;
+  const set = (patch) =>
+    save(m.id, {
+      homeId: m.homeId, awayId: m.awayId,
+      h: m.h, a: m.a, hp: m.hp, ap: m.ap, hs: m.hs, as: m.as, ...patch,
+    });
+  const pitchLogo = PITCH_LOGOS[PITCHES.indexOf(m.pitch)];
+  return (
+    <article className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+      <div className="b-soft flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-sm">
+        {isAdmin ? (
+          <input aria-label="Heure du match" value={time} onChange={(e) => setTime(e.target.value)}
+            onBlur={() => time.trim() && time !== m.time && saveEdit(m.id, { time: time.trim() })}
+            className="d w-20 bg-white border border-slate-300 rounded px-2 py-0.5 text-lg" />
+        ) : (
+          <span className="d n text-lg">{m.time}</span>
+        )}
+        <span className="font-semibold t-bar">{m.pool ? `Poule ${m.pool}` : m.label}</span>
+        <span className="ml-auto flex items-center gap-1.5 font-semibold text-slate-700">
+          {isAdmin ? (
+            <select aria-label="Terrain" value={m.pitch} onChange={(e) => saveEdit(m.id, { pitch: e.target.value })}
+              className="bg-white border border-slate-300 rounded px-2 py-1 max-w-[190px]">
+              {PITCHES.map((p) => <option key={p}>{p}</option>)}
+            </select>
+          ) : (
+            <>
+              {pitchLogo && <img src={pitchLogo} alt="" className="object-contain" style={{ height: 18 }} />}
+              {m.pitch}
+            </>
+          )}
+        </span>
+      </div>
+      <div className="flex items-center gap-2 px-3 py-4">
+        <Side team={home} text={m.homeText} winner={m.winnerId === m.homeId} />
+        <div className="shrink-0 flex flex-col items-center gap-2">
+          {editable ? (
+            <div className="flex gap-2">
+              <ScoreInput value={m.h} label={`Score ${home.name}`} onSave={(h) => set({ h })} />
+              <ScoreInput value={m.a} label={`Score ${away.name}`} onSave={(a) => set({ a })} />
+            </div>
+          ) : m.played ? (
+            <span className="d n b-dark text-white rounded-lg px-4 py-1.5 text-4xl">{m.h} - {m.a}</span>
+          ) : (
+            <span className="d text-2xl text-slate-500 px-4">VS</span>
+          )}
+          {m.knockout && m.draw && (
+            <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-700">
+              Tirs au but
+              {editable ? (
+                <>
+                  <ScoreInput small value={m.hp} label={`Tirs au but ${home.name}`} onSave={(hp) => set({ hp })} />
+                  <ScoreInput small value={m.ap} label={`Tirs au but ${away.name}`} onSave={(ap) => set({ ap })} />
+                </>
+              ) : (
+                m.hp !== null && m.ap !== null && <span className="n">{m.hp} - {m.ap}</span>
+              )}
+            </div>
+          )}
+          {editable && (m.h !== null || m.a !== null) && (
+            <button className="text-xs font-semibold text-slate-700 underline"
+              onClick={() => set({ h: null, a: null, hp: null, ap: null, hs: {}, as: {} })}>
+              Effacer le score
             </button>
           )}
         </div>
+        <Side team={away} text={m.awayText} winner={m.winnerId && m.winnerId === m.awayId} />
+      </div>
+      {editable && m.knockout && m.draw && !m.winnerId && (
+        <p className="px-3 pb-3 text-center text-xs font-semibold text-red-700">
+          Égalité : saisissez les tirs au but pour désigner le vainqueur.
+        </p>
+      )}
+      {isAdmin && m.stale && (
+        <p className="px-3 pb-3 text-center text-xs font-semibold text-red-700">
+          Les équipes de ce match ont changé : l'ancien score n'est plus compté. Saisissez-le de nouveau.
+        </p>
+      )}
+      {editable && (
+        <div className="border-t border-slate-100 px-3 py-3">
+          <button className="w-full text-sm font-semibold t-bar py-1" aria-expanded={open} onClick={() => setOpen(!open)}>
+            {open ? "Fermer les buteurs" : "Saisir les buteurs"}
+          </button>
+          {open && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 mt-3">
+              <ScorerPad side="home" team={home} scorers={m.hs} score={m.h} onChange={(hs) => set({ hs })} />
+              <ScorerPad side="away" team={away} scorers={m.as} score={m.a} onChange={(as) => set({ as })} />
+            </div>
+          )}
+        </div>
+      )}
+      {!open && scorerTotal(m.hs) + scorerTotal(m.as) > 0 && (
+        <div className="grid grid-cols-2 gap-4 px-3 pb-3 text-xs text-slate-600 text-center">
+          <p>{scorersText(m.hs)}</p>
+          <p>{scorersText(m.as)}</p>
+        </div>
+      )}
+    </article>
+  );
+};
+
+const MatchGroup = ({ title, matches, ...props }) =>
+  matches.length > 0 && (
+    <section className="mb-10">
+      <h3 className="d text-2xl t-dark mb-3">{title}</h3>
+      <div className="grid md:grid-cols-2 gap-4 items-start">
+        {matches.map((m) => <MatchCard key={m.id} m={m} {...props} />)}
+      </div>
+    </section>
+  );
+
+// --- CLASSEMENTS ---
+const PoolTable = ({ pool, rows }) => (
+  <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+    <header className={`${pool.league === "Ligue Europa" ? "b-second" : "b-bar"} text-white px-4 py-3 flex justify-between items-center gap-3`}>
+      <h3 className="d text-2xl">{pool.name}</h3>
+      {pool.league && <span className="font-semibold text-sm">{pool.league}</span>}
+    </header>
+    {rows.length === 0 ? (
+      <p className="p-5 text-slate-600">Les équipes seront connues à la fin de la phase 1.</p>
+    ) : (
+      <table className="w-full text-sm n">
+        <thead className="text-slate-600">
+          <tr className="border-b border-slate-200">
+            {["#", "Équipe", "J", "G", "N", "P", "Diff", "Pts"].map((h, i) => (
+              <th key={h} scope="col" className={`py-2.5 px-2 font-semibold ${i === 1 ? "text-left" : ""} ${i > 2 && i < 6 ? "hidden sm:table-cell" : ""}`}>{h}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((t, i) => (
+            <tr key={t.id} className="border-b border-slate-100 last:border-0 text-center">
+              <td className="d text-xl t-bar py-2.5 px-2">{i + 1}</td>
+              <td className="px-2">
+                <span className="flex items-center gap-2 text-left font-semibold"><Logo team={t} size={28} />{t.name}</span>
+              </td>
+              <td>{t.played}</td>
+              <td className="hidden sm:table-cell">{t.won}</td>
+              <td className="hidden sm:table-cell">{t.drawn}</td>
+              <td className="hidden sm:table-cell">{t.lost}</td>
+              <td>{t.diff > 0 ? "+" : ""}{t.diff}</td>
+              <td className="d text-xl px-2">{t.points}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    )}
+  </section>
+);
+
+const RankCard = ({ title, hint, icon, rows, empty, second, render }) => (
+  <section className="bg-white rounded-xl border border-slate-200 overflow-hidden">
+    <header className={`${second ? "b-second" : "b-bar"} text-white px-4 py-3`}>
+      <h3 className="d text-2xl flex items-center gap-2">{icon} {title}</h3>
+      <p className="text-sm">{hint}</p>
+    </header>
+    {rows.length === 0 ? (
+      <p className="p-6 text-center text-slate-600">{empty}</p>
+    ) : (
+      <ol>
+        {rows.map((r) => {
+          const { key, team, name, detail, value, unit } = render(r);
+          return (
+            <li key={key} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 last:border-0 ${r.rank === 1 ? "b-soft" : ""}`}>
+              <span className="d n w-7 text-2xl t-bar">{r.rank}</span>
+              <Logo team={team} size={32} />
+              <div className="flex-1 min-w-0">
+                <p className="font-semibold leading-tight">{name}</p>
+                {detail && <p className="text-sm text-slate-600">{detail}</p>}
+              </div>
+              <p className="n text-right"><span className="d text-2xl">{value}</span> <span className="text-xs text-slate-600">{unit}</span></p>
+            </li>
+          );
+        })}
+      </ol>
+    )}
+  </section>
+);
+
+const FinalRanking = ({ ranking, teams }) => {
+  const rows = ranking.map((id, i) => id && { id, rank: i + 1 }).filter(Boolean);
+  return rows.length > 0 && (
+    <section className="bg-white rounded-xl border border-slate-200 overflow-hidden mb-10">
+      <header className="b-dark text-white px-4 py-3">
+        <h3 className="d text-2xl flex items-center gap-2"><Trophy size={22} /> Classement final</h3>
+      </header>
+      <ol className="grid sm:grid-cols-2">
+        {rows.map((r) => (
+          <li key={r.id} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 ${r.rank <= 3 ? "b-soft font-bold" : "font-semibold"}`}>
+            <span className="d n w-8 text-2xl t-bar">{r.rank}</span>
+            <Logo team={teams[r.id]} size={30} /> {teams[r.id].name}
+          </li>
+        ))}
+      </ol>
+    </section>
+  );
+};
+
+// --- ADMINISTRATION ---
+const TeamEditor = ({ team, onSave }) => {
+  const [name, setName] = useState(team.name);
+  const [logo, setLogo] = useState(team.logo);
+  useEffect(() => { setName(team.name); setLogo(team.logo); }, [team.name, team.logo]);
+  const commit = () => {
+    const next = { name: name.trim() || team.name, logo: logo.trim() };
+    setName(next.name);
+    if (next.name !== team.name || next.logo !== team.logo) onSave(next);
+  };
+  const field = "w-full border border-slate-300 rounded-lg px-3 py-2";
+  return (
+    <div className="flex items-center gap-2 py-2">
+      <Logo team={{ name, logo }} size={34} />
+      <div className="flex-1 min-w-0 space-y-1.5">
+        <input aria-label={`Nom de l'équipe ${team.id}`} value={name} onChange={(e) => setName(e.target.value)} onBlur={commit} className={`${field} font-semibold`} />
+        <input aria-label={`Adresse du logo ${team.id}`} value={logo} placeholder="Adresse (URL) du logo, facultatif"
+          onChange={(e) => setLogo(e.target.value)} onBlur={commit} className={`${field} text-xs`} />
+      </div>
+    </div>
+  );
+};
+
+const LoginModal = ({ onClose }) => {
+  const [email, setEmail] = useState("");
+  const [code, setCode] = useState("");
+  const [visible, setVisible] = useState(false);
+  const [error, setError] = useState(false);
+  const submit = async (e) => {
+    e.preventDefault();
+    try {
+      await signInWithEmailAndPassword(auth, email.trim(), code);
+      onClose();
+    } catch (err) {
+      setError(true);
+    }
+  };
+  return (
+    <Modal title="Accès administrateur" onClose={onClose}>
+      <form onSubmit={submit}>
+        <label className="block text-sm font-semibold mb-3">
+          E-mail
+          <input type="email" autoComplete="username" autoFocus value={email} onChange={(e) => { setEmail(e.target.value); setError(false); }}
+            className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2.5" />
+        </label>
+        <label className="block text-sm font-semibold">
+          Mot de passe
+          <input type={visible ? "text" : "password"} autoComplete="current-password" value={code} onChange={(e) => { setCode(e.target.value); setError(false); }}
+            className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2.5" />
+        </label>
+        <label className="flex items-center gap-2 text-sm font-semibold mt-3">
+          <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} className="h-5 w-5" />
+          Afficher le mot de passe
+        </label>
+        {error && <p className="text-red-700 text-sm font-semibold mt-2">Connexion refusée : vérifiez l'e-mail et le mot de passe.</p>}
+        <div className="flex justify-end gap-3 mt-5">
+          <Btn kind="light" type="button" onClick={onClose}>Annuler</Btn>
+          <Btn type="submit">Se connecter</Btn>
+        </div>
+      </form>
+    </Modal>
+  );
+};
+
+const leaveAdmin = () => signOut(auth).then(() => signInAnonymously(auth));
+
+// --- UNE CATÉGORIE ---
+// Ce composant est recréé à chaque changement de catégorie : aucune donnée n'est partagée.
+const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
+  const [data, setData] = useState(null);
+  const [failed, setFailed] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [tab, setTab] = useState("pools");
+  const [login, setLogin] = useState(false);
+  const [reset, setReset] = useState(false);
+  const [splash, setSplash] = useState(null);
+  const turn = useRef(Math.floor(Math.random() * SPONSORS.length));
+  const ref = useMemo(() => doc(db, "artifacts", DATA_ID, "public", "data", "tournament", `main_${id}`), [id]);
+
+  useEffect(() => {
+    if (!user) return undefined;
+    return onSnapshot(
+      ref,
+      (snap) => { setData(snap.data() || {}); setFailed(""); },
+      () => setFailed("Lecture impossible : vérifiez la connexion.")
+    );
+  }, [user, ref]);
+
+  useEffect(() => {
+    if (!splash) return undefined;
+    const timer = setTimeout(() => setSplash(null), SPLASH_MS);
+    return () => clearTimeout(timer);
+  }, [splash]);
+
+  const t = useMemo(() => buildTournament(id, data || {}), [id, data]);
+
+  // Chaque match est enregistré seul : plusieurs personnes peuvent saisir en même temps
+  const write = async (values, fields) => {
+    if (!user || !isAdmin) return;
+    setSaving(true);
+    try {
+      await setDoc(ref, { category: id, ...values }, { mergeFields: ["category", ...fields] });
+      setFailed("");
+    } catch (e) {
+      setFailed("Enregistrement impossible : vérifiez la connexion.");
+    }
+    setSaving(false);
+  };
+  const save = (key, value) => write({ results: { [key]: value } }, [new FieldPath("results", key)]);
+  const saveEdit = (key, patch) =>
+    write({ edits: { [key]: { ...(data?.edits?.[key] || {}), ...patch } } }, [new FieldPath("edits", key)]);
+  const saveTeam = (key, value) => write({ teams: { [key]: value } }, [new FieldPath("teams", key)]);
+
+  const go = (next) => {
+    if (next === tab) return;
+    setTab(next);
+    window.scrollTo(0, 0);
+    if (!isAdmin) setSplash(SPONSORS[turn.current++ % SPONSORS.length]);
+  };
+
+  const tabs = [
+    ["pools", "Poules", ListOrdered],
+    ["matches", "Matchs", CalendarDays],
+    ["finals", "Phases finales", GitMerge],
+    ["stats", "Stats et buteurs", Target],
+    ["rules", "Règlement", FileText],
+    ...(isAdmin ? [["admin", "Admin", Users]] : []),
+  ];
+  const active = tab === "admin" && !isAdmin ? "pools" : tab;
+  const card = { teams: t.teams, isAdmin, save, saveEdit };
+  const stage = (name) => t.matches.filter((m) => m.stage === name);
+  const stages = [...new Set(t.matches.filter((m) => m.knockout).map((m) => m.stage))];
+  const other = id === "U11" ? "U13" : "U11";
+
+  return (
+    <div style={vars(id)} className="min-h-screen pb-32">
+      <header className="stripes text-white sticky top-0 z-20">
+        <div className="max-w-5xl mx-auto px-4">
+          <div className="flex items-center gap-3 py-2">
+            <button onClick={onLeave} aria-label="Retour au choix de la catégorie" className="p-1"><ChevronLeft size={22} /></button>
+            <img src={CLUB_LOGO} alt="FC La Ribère" className="rounded-full bg-white p-0.5 object-contain shrink-0" style={{ width: 46, height: 46 }} />
+            <h1 className="d italic text-xl sm:text-3xl leading-none">Challenge Guy Touya <span className="opacity-80">{EDITION}</span></h1>
+            <span className="d bg-white t-bar rounded-lg px-3 py-1 text-2xl">{id}</span>
+            <div className="ml-auto flex items-center gap-3">
+              <span className="hidden sm:flex items-center gap-1.5 text-sm">
+                {saving ? <Loader2 size={16} className="animate-spin" /> : <Cloud size={16} />} {saving ? "Envoi" : "En ligne"}
+              </span>
+              <button onClick={() => (isAdmin ? leaveAdmin() : setLogin(true))}
+                aria-label={isAdmin ? "Quitter le mode admin" : "Accès administrateur"}
+                className={`flex items-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold ${isAdmin ? "bg-white t-bar" : "bg-black/20"}`}>
+                {isAdmin ? <Unlock size={16} /> : <Lock size={16} />}
+                <span className="hidden sm:inline">{isAdmin ? "Mode admin" : "Admin"}</span>
+              </button>
+            </div>
+          </div>
+          <nav className="flex overflow-x-auto">
+            {tabs.map(([key, label, Icon]) => (
+              <button key={key} onClick={() => go(key)} aria-current={active === key ? "page" : undefined}
+                className={`flex items-center gap-1.5 whitespace-nowrap px-3 py-3 text-sm font-semibold border-b-4 ${active === key ? "border-white" : "border-transparent"}`}>
+                <Icon size={16} /> {label}
+              </button>
+            ))}
+          </nav>
+        </div>
       </header>
 
-      {/* LOGIN MODAL */}
-      {showLoginModal && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 backdrop-blur-sm p-4">
-          <div className="bg-white rounded-2xl shadow-xl w-full max-w-sm overflow-hidden animate-in fade-in zoom-in duration-200">
-            <div className="p-6">
-              <div className="flex justify-between items-center mb-6">
-                <h3 className="text-xl font-bold text-slate-800">
-                  Accès Administrateur
-                </h3>
-                <button
-                  onClick={() => setShowLoginModal(false)}
-                  className="text-slate-400 hover:text-slate-600"
-                >
-                  <X size={20} />
-                </button>
-              </div>
-              <form onSubmit={handleLogin} className="space-y-4">
-                <div>
-                  <label className="block text-sm font-medium text-slate-600 mb-1">
-                    Code d'accès
-                  </label>
-                  <input
-                    autoFocus
-                    type="password"
-                    value={passwordInput}
-                    onChange={(e) => setPasswordInput(e.target.value)}
-                    className={`w-full px-4 py-2 rounded-lg border outline-none transition-all ${
-                      loginError
-                        ? "border-red-500 bg-red-50"
-                        : "border-slate-300 focus:border-purple-500"
-                    }`}
-                    placeholder="••••••••"
-                  />
-                  {loginError && (
-                    <p className="text-red-500 text-xs mt-1">
-                      Code incorrect. Réessayez.
-                    </p>
-                  )}
-                </div>
-                <button
-                  type="submit"
-                  className="w-full bg-purple-700 text-white font-bold py-2 rounded-lg hover:bg-purple-800 transition-colors"
-                >
-                  Déverrouiller
-                </button>
-              </form>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* NOTIFICATION TOAST */}
-      {toastMessage && (
-        <div className="fixed bottom-6 right-6 bg-green-700 text-white px-5 py-3 rounded-xl shadow-2xl flex items-center space-x-3 z-50 transition-all duration-300">
-          <div className="bg-green-600 rounded-full p-1">
-            <Check size={16} />
-          </div>
-          <span className="font-bold text-sm">{toastMessage}</span>
-        </div>
-      )}
-
-      <main className="max-w-5xl mx-auto px-4 mt-6">
-        {/* BANNIÈRE SPONSOR (Globale) */}
-        <div className="bg-white p-4 rounded-xl shadow-sm border border-slate-200 flex flex-col items-center justify-center space-y-3 hover:shadow-md transition-shadow mb-8">
-          <span className="text-xs text-slate-400 uppercase font-bold tracking-widest text-center">
-            Avec le soutien de nos partenaires
-          </span>
-          <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-8">
-            <a
-              href="https://www.ntp-nueno-pau.fr/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/gsTY5B8.png"
-                alt="Sponsor NUENO TRUCKS Pyrénées"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.bazarland.fr"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/PMbVMAk.png"
-                alt="Sponsor Bazarland"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.gitem.fr/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/2p97Yqh.png"
-                alt="Sponsor GITEM"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.intermarche.com/magasins/01060/bordes-64510/infos-pratiques?utm_source=gmb"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/tJhHAtM.png"
-                alt="Sponsor Intermarché"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.sportr.fr/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/93uykTI.png"
-                alt="Sponsor Sport R"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.7radio.fr/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/00kdI5S.png"
-                alt="Sponsor 7 Radio"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.lorangebleue.fr/clubs/pau-est-assat/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/RpvxftE.png"
-                alt="Sponsor L'Orange Bleue"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://bernede-ramonage.fr/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/6Ao1H2R.png"
-                alt="Sponsor Bernède Ramonage"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.facebook.com/horticulturepoumes/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/tpc0eYQ.png"
-                alt="Sponsor Horticulture Poumès"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.maxiliterie.fr/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/UioObpd.png"
-                alt="Sponsor Maxi Literie"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://www.pagesjaunes.fr/pros/61179846"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/kM3SdGB.png"
-                alt="Sponsor Partenaire"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://autoecoledominique.com/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/sDXAQDu.png"
-                alt="Sponsor Auto École Dominique"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-            <a
-              href="https://rambo-construction.fr/"
-              target="_blank"
-              rel="noopener noreferrer"
-              className="transition-transform hover:scale-105"
-            >
-              <img
-                src="https://i.imgur.com/bEgEYIV.png"
-                alt="Sponsor Rambo Construction"
-                className="h-10 sm:h-14 w-auto object-contain"
-              />
-            </a>
-          </div>
-        </div>
-
-        {/* ONGLET : POULES & CLASSEMENT */}
-        {activeTab === "standings" && (
-          <div>
-            {renderStandings(
-              "Phase 1 : Poules Qualificatives",
-              standingsPhase1,
-              groups
-            )}
-
-            {activeCategory === "U11" && phase2Groups.length > 0 && (
-              <div className="mt-12">
-                {renderStandings(
-                  "Phase 2 : Ligue des Champions & Europa",
-                  standingsPhase2,
-                  phase2Groups
+      <main className="max-w-5xl mx-auto px-4 pt-7">
+        {isAdmin && (
+          <p className="b-soft border l t-dark rounded-lg px-4 py-2.5 mb-6 font-semibold flex flex-wrap items-center justify-between gap-2">
+            Vous modifiez uniquement la catégorie {id}.
+            <button className="underline" onClick={onSwitch}>Passer en {other}</button>
+          </p>
+        )}
+        {failed && <p role="alert" className="bg-red-50 border border-red-300 text-red-800 rounded-lg px-4 py-3 mb-6 font-semibold">{failed}</p>}
+        {!data && !failed ? (
+          <p className="flex items-center gap-2 text-slate-700"><Loader2 className="animate-spin" size={18} /> Chargement de la catégorie {id}</p>
+        ) : (
+          <>
+            {active === "pools" && (
+              <>
+                {t.cat.secondPools.length > 0 && t.standings.E.length > 0 && (
+                  <>
+                    <Title>Phase 2 {id}</Title>
+                    <div className="grid md:grid-cols-2 gap-5 mb-10">
+                      {t.cat.secondPools.map((p) => <PoolTable key={p.id} pool={p} rows={t.standings[p.id]} />)}
+                    </div>
+                  </>
                 )}
-              </div>
-            )}
-
-            {isAdmin && activeCategory === "U11" && (
-              <div className="mt-10 bg-blue-50 p-6 rounded-xl border border-blue-200 text-center">
-                <h3 className="text-lg font-bold text-blue-900 mb-2">
-                  {phase2Groups.length > 0
-                    ? "Mettre à jour la Phase 2"
-                    : "Générer la Phase 2"}
-                </h3>
-                <p className="text-blue-700 text-sm mb-4">
-                  Répartit les équipes en LdC et Ligue Europa selon leur
-                  classement de Phase 1.
+                <Title>{t.cat.secondPools.length ? `Phase 1 ${id}` : `Classement des poules ${id}`}</Title>
+                <div className="grid md:grid-cols-2 gap-5">
+                  {t.cat.pools.map((p) => <PoolTable key={p.id} pool={p} rows={t.standings[p.id]} />)}
+                </div>
+                <p className="text-sm text-slate-600 mt-4">
+                  Victoire 3 points, plus 1 point de bonus à partir de 3 buts d'écart. Nul 1 point.
+                  À égalité : confrontation directe, différence de buts, puis buts marqués.
                 </p>
-                <button
-                  onClick={generatePhase2Groups}
-                  className="px-6 py-2 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-lg shadow-sm transition-colors flex items-center justify-center mx-auto"
-                >
-                  <ArrowRightCircle className="mr-2" size={18} />{" "}
-                  {phase2Groups.length > 0
-                    ? "Regénérer la Phase 2"
-                    : "Lancer la Phase 2"}
-                </button>
-                {koError && (
-                  <p className="text-red-500 font-bold mt-3 text-sm">
-                    {koError}
-                  </p>
-                )}
-              </div>
+              </>
             )}
-          </div>
-        )}
-
-        {/* ONGLET : MATCHS */}
-        {activeTab === "matches" && (
-          <div>
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b-2 border-purple-200 pb-2 mb-6">
-              <h2 className="text-2xl font-black text-purple-900 mb-4 sm:mb-0">
-                Phase 1
-              </h2>
-              {isAdmin && (
-                <button
-                  onClick={generatePhase1Matches}
-                  className="px-4 py-2 bg-purple-700 text-white text-sm font-medium rounded-lg hover:bg-purple-800 transition-colors"
-                >
-                  {matches.filter((m) => m.phase === 1 || !m.phase).length > 0
-                    ? "Regénérer les matchs P1"
-                    : "Générer les matchs P1"}
-                </button>
-              )}
-            </div>
-            {renderMatchesList(
-              matches.filter((m) => m.phase === 1 || !m.phase)
+            {active === "matches" && (
+              <>
+                <Title>Matchs de poules {id}</Title>
+                <MatchGroup title="Phase 1" matches={stage("Phase 1")} {...card} />
+                <MatchGroup title="Phase 2" matches={stage("Phase 2")} {...card} />
+              </>
             )}
-
-            {activeCategory === "U11" && phase2Groups.length > 0 && (
-              <div className="mt-12">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between border-b-2 border-blue-200 pb-2 mb-6">
-                  <h2 className="text-2xl font-black text-blue-900 mb-4 sm:mb-0">
-                    Phase 2
-                  </h2>
-                  {isAdmin && (
-                    <button
-                      onClick={generatePhase2Matches}
-                      className="px-4 py-2 bg-blue-600 text-white text-sm font-medium rounded-lg hover:bg-blue-700 transition-colors"
-                    >
-                      {matches.filter((m) => m.phase === 2).length > 0
-                        ? "Regénérer les matchs P2 (11h00)"
-                        : "Générer les matchs P2 (11h00)"}
-                    </button>
-                  )}
-                </div>
-                {renderMatchesList(matches.filter((m) => m.phase === 2))}
-              </div>
+            {active === "finals" && (
+              <>
+                <Title>Phases finales {id}</Title>
+                <FinalRanking ranking={t.ranking} teams={t.teams} />
+                {stages.map((s) => <MatchGroup key={s} title={s} matches={stage(s)} {...card} />)}
+              </>
             )}
-          </div>
-        )}
-
-        {/* ONGLET : PHASES FINALES */}
-        {activeTab === "knockouts" && (
-          <div className="space-y-8">
-            {koError && (
-              <div className="bg-red-100 border border-red-400 text-red-700 px-4 py-3 rounded relative">
-                <strong className="font-bold">Attention: </strong>
-                <span className="block sm:inline">{koError}</span>
-              </div>
-            )}
-            {(podium.first || podium.third) && (
-              <div className="bg-gradient-to-br from-yellow-50 to-amber-100 p-6 rounded-xl border border-yellow-200 shadow-sm mb-8 text-center">
-                <h3 className="font-bold text-xl text-yellow-800 mb-4 flex items-center justify-center">
-                  <Medal className="w-6 h-6 mr-2" /> Podium Final
-                </h3>
-                <div className="space-y-3">
-                  {podium.first && (
-                    <div className="text-lg font-bold bg-white px-6 py-3 rounded-full shadow-sm border border-yellow-300">
-                      🥇 1. {getTeamNameWithGroup(podium.first)}
-                    </div>
-                  )}
-                  {podium.second && (
-                    <div className="text-base font-semibold bg-white px-5 py-2.5 rounded-full shadow-sm border border-slate-300">
-                      🥈 2. {getTeamNameWithGroup(podium.second)}
-                    </div>
-                  )}
-                  {podium.third && (
-                    <div className="text-sm font-medium bg-white px-4 py-2 rounded-full shadow-sm border border-orange-200">
-                      🥉 3. {getTeamNameWithGroup(podium.third)}
-                    </div>
-                  )}
-                </div>
-
-                {isAdmin && fullRanking.length > 0 && (
-                  <div className="mt-8 pt-6 border-t border-yellow-200/50">
-                    <button
-                      onClick={() => setShowFullRanking(!showFullRanking)}
-                      className="mx-auto block px-6 py-2 bg-yellow-100 text-yellow-800 font-bold rounded-lg hover:bg-yellow-200 transition-colors shadow-sm"
-                    >
-                      {showFullRanking
-                        ? "Masquer le classement complet"
-                        : "Voir le classement complet"}
-                    </button>
-                    {showFullRanking && (
-                      <div className="mt-6 grid grid-cols-1 sm:grid-cols-2 gap-3 text-left">
-                        {fullRanking.map((teamId, index) => (
-                          <div
-                            key={teamId}
-                            className="flex items-center px-4 py-3 bg-white border border-yellow-100 rounded-xl shadow-sm"
-                          >
-                            <span className="font-black text-xl text-slate-300 w-10">
-                              {index + 1}.
-                            </span>
-                            <span className="font-bold text-slate-700">
-                              {getTeamNameWithGroup(teamId)}
-                            </span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
+            {active === "stats" && (
+              <>
+                <Title>Stats et buteurs {id}</Title>
+                <div className="grid md:grid-cols-2 gap-5 items-start">
+                  <div className="md:col-span-2">
+                    <RankCard title="Classement des buteurs" hint="Tous les matchs, hors tirs au but et buts contre son camp"
+                      icon={<Trophy size={22} />} rows={t.scorers} empty="Le classement s'affichera dès le premier buteur saisi."
+                      render={(r) => ({ key: r.key, team: r.team, name: `N° ${r.num}`, detail: r.team.name, value: r.goals, unit: r.goals > 1 ? "buts" : "but" })} />
                   </div>
-                )}
-              </div>
-            )}
-
-            {knockoutStages.map((stage) => {
-              // On trie les matchs de chaque section par horaire pour garder la logique chronologique !
-              const stageMatches = knockoutMatches
-                .filter((m) => m.stage === stage)
-                .sort(
-                  (a, b) =>
-                    (a.time || "").localeCompare(b.time || "") ||
-                    (a.matchIndex || 0) - (b.matchIndex || 0)
-                );
-              if (!isAdmin && stageMatches.length === 0) return null;
-
-              return (
-                <div
-                  key={stage}
-                  className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden"
-                >
-                  <div className="px-4 py-3 bg-purple-800 text-white font-bold flex justify-between items-center text-sm">
-                    <span>{stage}</span>
-                    {isAdmin && (
-                      <div className="flex space-x-2">
-                        {stage === "Barrages" && activeCategory === "U13" && (
-                          <button
-                            onClick={generateBarragesU13}
-                            className="bg-purple-600 hover:bg-purple-500 px-3 py-1 rounded transition-colors shadow-sm text-xs sm:text-sm"
-                          >
-                            {knockoutMatches.some((m) => m.stage === "Barrages")
-                              ? "Regénérer"
-                              : "Générer Auto"}
-                          </button>
-                        )}
-                        {stage === "Quarts de finale" &&
-                          activeCategory === "U13" && (
-                            <button
-                              onClick={generateQuartersU13}
-                              className="bg-purple-600 hover:bg-purple-500 px-3 py-1 rounded transition-colors shadow-sm text-xs sm:text-sm"
-                            >
-                              {knockoutMatches.some(
-                                (m) => m.stage === "Quarts de finale"
-                              )
-                                ? "Regénérer"
-                                : "Générer Auto"}
-                            </button>
-                          )}
-                        {stage === "Demi-finales" && (
-                          <button
-                            onClick={generateSemis}
-                            className="bg-purple-600 hover:bg-purple-500 px-3 py-1 rounded transition-colors shadow-sm text-xs sm:text-sm"
-                          >
-                            {knockoutMatches.some((m) => m.round === "semis")
-                              ? "Regénérer Auto"
-                              : "Générer Auto"}
-                          </button>
-                        )}
-                        {stage === "Finales" && (
-                          <button
-                            onClick={generateFinals}
-                            className="bg-purple-600 hover:bg-purple-500 px-3 py-1 rounded transition-colors shadow-sm text-xs sm:text-sm"
-                          >
-                            {knockoutMatches.some((m) => m.round === "finals")
-                              ? "Regénérer Auto"
-                              : "Générer Auto"}
-                          </button>
-                        )}
-                      </div>
-                    )}
-                  </div>
-                  <div className="p-4 space-y-4 bg-slate-50">
-                    {stageMatches.length === 0 && (
-                      <p className="text-slate-400 text-sm text-center italic py-2">
-                        En attente des résultats...
-                      </p>
-                    )}
-                    {stageMatches.map((match) => (
-                      <div
-                        key={match.id}
-                        className={`flex flex-col p-4 bg-white rounded-xl border ${
-                          match.isPlayed
-                            ? "border-green-200 bg-green-50/30"
-                            : "border-slate-200"
-                        } shadow-sm relative`}
-                      >
-                        {isAdmin && (
-                          <button
-                            onClick={() => deleteKnockoutMatch(match.id)}
-                            className="absolute -top-2 -right-2 bg-red-100 text-red-600 rounded-full p-1.5 hover:bg-red-200 transition-colors z-10"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-
-                        <div className="flex justify-center items-center mb-3 border-b border-slate-100 pb-2">
-                          {isAdmin ? (
-                            <input
-                              type="text"
-                              value={match.label || stage}
-                              onChange={(e) =>
-                                handleLabelChange(match.id, e.target.value)
-                              }
-                              className="text-xs font-bold text-center text-slate-500 uppercase tracking-wider bg-slate-100 px-3 py-1 rounded-full outline-none focus:ring-2 focus:ring-purple-300 w-full max-w-xs"
-                            />
-                          ) : (
-                            <span className="text-xs font-bold text-slate-500 uppercase tracking-wider bg-slate-100 px-3 py-1 rounded-full">
-                              {match.label || stage}
-                            </span>
-                          )}
-                        </div>
-
-                        {(match.time || match.pitch) && (
-                          <div className="flex justify-center items-center text-xs font-semibold text-purple-700 mb-3 bg-purple-50 rounded-full px-3 py-1 w-max mx-auto">
-                            {match.time && (
-                              <span className="flex items-center">
-                                <Clock size={13} className="mr-1" />{" "}
-                                {match.time}
-                              </span>
-                            )}
-                            {match.time && match.pitch && (
-                              <span className="text-purple-300 mx-2">•</span>
-                            )}
-                            {match.pitch && (
-                              <PitchDisplay pitch={match.pitch} />
-                            )}
-                          </div>
-                        )}
-                        <div className="flex flex-col sm:flex-row items-center justify-between">
-                          <div className="flex-1 text-right font-medium pr-4">
-                            {getTeamNameWithGroup(match.homeTeamId)}
-                          </div>
-                          <div className="flex flex-col items-center">
-                            <div className="flex items-center space-x-3 my-3 sm:my-0 bg-slate-100 px-4 py-2 rounded-lg">
-                              {isAdmin ? (
-                                <>
-                                  <input
-                                    type="number"
-                                    value={match.homeScore ?? ""}
-                                    onChange={(e) =>
-                                      handleScoreChange(
-                                        match.id,
-                                        "homeScore",
-                                        e.target.value,
-                                        true
-                                      )
-                                    }
-                                    className="w-12 h-10 text-center font-bold outline-none"
-                                    placeholder="-"
-                                  />
-                                  <span className="text-slate-400 font-bold">
-                                    :
-                                  </span>
-                                  <input
-                                    type="number"
-                                    value={match.awayScore ?? ""}
-                                    onChange={(e) =>
-                                      handleScoreChange(
-                                        match.id,
-                                        "awayScore",
-                                        e.target.value,
-                                        true
-                                      )
-                                    }
-                                    className="w-12 h-10 text-center font-bold outline-none"
-                                    placeholder="-"
-                                  />
-                                </>
-                              ) : (
-                                <div className="flex items-center space-x-2 font-bold px-4">
-                                  <span>{match.homeScore ?? "-"}</span>
-                                  <span className="text-slate-400">:</span>
-                                  <span>{match.awayScore ?? "-"}</span>
-                                </div>
-                              )}
-                            </div>
-                            {match.homeScore !== null &&
-                              match.homeScore === match.awayScore && (
-                                <div className="flex items-center space-x-2 mt-2 bg-blue-50 px-3 py-1 rounded-lg border border-blue-100">
-                                  <span className="text-[10px] font-bold text-blue-700 uppercase">
-                                    TAB
-                                  </span>
-                                  {isAdmin ? (
-                                    <>
-                                      <input
-                                        type="number"
-                                        value={match.homePenalties ?? ""}
-                                        onChange={(e) =>
-                                          handleScoreChange(
-                                            match.id,
-                                            "homePenalties",
-                                            e.target.value,
-                                            true
-                                          )
-                                        }
-                                        className="w-8 h-6 text-center text-xs font-bold border rounded outline-none"
-                                        placeholder="-"
-                                      />
-                                      <span className="text-blue-300 font-bold text-xs">
-                                        -
-                                      </span>
-                                      <input
-                                        type="number"
-                                        value={match.awayPenalties ?? ""}
-                                        onChange={(e) =>
-                                          handleScoreChange(
-                                            match.id,
-                                            "awayPenalties",
-                                            e.target.value,
-                                            true
-                                          )
-                                        }
-                                        className="w-8 h-6 text-center text-xs font-bold border rounded outline-none"
-                                        placeholder="-"
-                                      />
-                                    </>
-                                  ) : (
-                                    <span className="text-xs font-bold text-blue-800">
-                                      {match.homePenalties ?? "-"} -{" "}
-                                      {match.awayPenalties ?? "-"}
-                                    </span>
-                                  )}
-                                </div>
-                              )}
-                          </div>
-                          <div className="flex-1 text-left font-medium pl-4 flex justify-between items-center">
-                            <span>
-                              {getTeamNameWithGroup(match.awayTeamId)}
-                            </span>
-                            {isAdmin && match.isPlayed && (
-                              <button
-                                onClick={() => resetMatch(match.id, true)}
-                                className="text-slate-400 hover:text-red-500 p-1 ml-4"
-                              >
-                                <Trash2 size={16} />
-                              </button>
-                            )}
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                  <RankCard title="Meilleure attaque" hint="Le plus de buts marqués par match" icon={<Target size={22} />}
+                    rows={t.attack} empty="Le classement s'affichera dès le premier score saisi."
+                    render={(r) => ({ key: r.id, team: r, name: r.name, detail: `${r.scored} en ${r.played} match${r.played > 1 ? "s" : ""}`, value: r.attack.toFixed(2).replace(".", ","), unit: "/ match" })} />
+                  <RankCard second title="Meilleure défense" hint="Le moins de buts encaissés par match" icon={<Shield size={22} />}
+                    rows={t.defense} empty="Le classement s'affichera dès le premier score saisi."
+                    render={(r) => ({ key: r.id, team: r, name: r.name, detail: `${r.conceded} en ${r.played} match${r.played > 1 ? "s" : ""}`, value: r.defense.toFixed(2).replace(".", ","), unit: "/ match" })} />
                 </div>
-              );
-            })}
-          </div>
-        )}
-
-        {/* ONGLET : REGLEMENT */}
-        {activeTab === "rules" && renderRules()}
-
-        {/* ONGLET : ADMIN */}
-        {activeTab === "settings" && isAdmin && (
-          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
-            <h3 className="text-lg font-bold text-slate-800 mb-6 flex items-center">
-              <Users className="w-5 h-5 mr-2 text-purple-600" /> Équipes
-            </h3>
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              {groups.map((group) => (
-                <div
-                  key={group.id}
-                  className="bg-slate-50 p-4 rounded-xl border border-slate-200"
-                >
-                  <input
-                    type="text"
-                    value={group.name}
-                    onChange={(e) =>
-                      handleGroupNameChange(group.id, e.target.value)
-                    }
-                    className="font-bold text-slate-800 bg-white border border-slate-300 rounded px-2 py-1 w-full mb-4 outline-none"
-                  />
-                  <ul className="space-y-2 mb-4">
-                    {teams
-                      .filter((t) => t.groupId === group.id)
-                      .map((team) => (
-                        <li
-                          key={team.id}
-                          className="flex items-center space-x-2"
-                        >
-                          <input
-                            type="text"
-                            value={team.name}
-                            onChange={(e) =>
-                              handleTeamNameChange(team.id, e.target.value)
-                            }
-                            className="flex-1 text-sm bg-white border border-slate-300 rounded px-2 py-1 outline-none"
-                          />
-                          <button
-                            onClick={() => deleteTeam(team.id)}
-                            className="text-red-400 hover:text-red-600 p-1 bg-white rounded border border-slate-200"
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        </li>
+              </>
+            )}
+            {active === "rules" && (
+              <>
+                <Title>Règlement</Title>
+                <p className="text-slate-700 mb-4">Règlement de l'édition 2026. La version {EDITION} sera publiée ici.</p>
+                {RULES.map((src, i) => (
+                  <img key={src} src={src} alt={`Règlement, page ${i + 1}`} referrerPolicy="no-referrer" className="w-full max-w-2xl mx-auto rounded-xl mb-4" />
+                ))}
+              </>
+            )}
+            {active === "admin" && (
+              <>
+                <Title>Équipes {id}</Title>
+                <p className="text-slate-700 mb-4">
+                  Changer un nom ne touche pas aux scores. Chaque équipe garde sa place dans le calendrier.
+                </p>
+                <div className="grid md:grid-cols-2 gap-5 mb-10">
+                  {t.cat.pools.map((p) => (
+                    <section key={p.id} className="bg-white rounded-xl border border-slate-200 p-4">
+                      <h3 className="d text-2xl t-dark mb-2">{p.name}</h3>
+                      {[1, 2, 3, 4].map((n) => (
+                        <TeamEditor key={n} team={t.teams[p.id + n]} onSave={(v) => saveTeam(p.id + n, v)} />
                       ))}
-                  </ul>
-                  <div className="flex space-x-2">
-                    <input
-                      type="text"
-                      value={newTeamInputs[group.id] || ""}
-                      onChange={(e) =>
-                        setNewTeamInputs({
-                          ...newTeamInputs,
-                          [group.id]: e.target.value,
-                        })
-                      }
-                      onKeyPress={(e) =>
-                        e.key === "Enter" && handleAddTeam(group.id)
-                      }
-                      placeholder="Ajouter équipe..."
-                      className="flex-1 text-sm px-2 py-1 border border-slate-300 rounded outline-none"
-                    />
-                    <button
-                      onClick={() => handleAddTeam(group.id)}
-                      className="px-2 py-1 bg-purple-800 text-white rounded"
-                    >
-                      <Plus size={16} />
-                    </button>
-                  </div>
+                    </section>
+                  ))}
                 </div>
-              ))}
-            </div>
-          </div>
+                <section className="bg-white rounded-xl border border-red-300 p-5">
+                  <h3 className="d text-2xl mb-1">Remettre les scores {id} à zéro</h3>
+                  <p className="text-slate-700 mb-4">Efface les scores et les buteurs {id}. Les équipes, les horaires et la catégorie {other} ne changent pas.</p>
+                  <Btn kind="danger" onClick={() => setReset(true)}>Effacer les scores {id}</Btn>
+                </section>
+              </>
+            )}
+          </>
         )}
       </main>
+
+      {login && <LoginModal onClose={() => setLogin(false)} />}
+      {reset && (
+        <Modal title={`Effacer tous les scores ${id} ?`} onClose={() => setReset(false)}>
+          <p className="text-slate-700 mb-5">Tous les scores et buteurs de la catégorie {id} seront perdus.</p>
+          <div className="flex justify-end gap-3">
+            <Btn kind="light" onClick={() => setReset(false)}>Annuler</Btn>
+            <Btn kind="danger" onClick={() => { write({ results: {} }, ["results"]); setReset(false); }}>Effacer {id}</Btn>
+          </div>
+        </Modal>
+      )}
+      {splash && (
+        <button onClick={() => setSplash(null)} aria-label={`Partenaire ${splash.name}, fermer`}
+          className="fixed inset-0 z-40 bg-white flex items-center justify-center p-10">
+          <img src={splash.img} alt="" className="object-contain w-full max-w-lg" style={{ maxHeight: "60vh" }} />
+        </button>
+      )}
+      <SponsorRail onSelect={onSponsor} />
     </div>
+  );
+};
+
+// --- ACCUEIL ---
+const Home = ({ onSelect, onSponsor }) => (
+  <div className="min-h-screen pb-32" style={vars("U11")}>
+    <div className="stripes text-white">
+      <div className="max-w-5xl mx-auto px-5 py-12 sm:py-20 flex flex-col sm:flex-row items-center gap-8 sm:gap-12">
+        <img src={CLUB_LOGO} alt="FC La Ribère" className="rounded-full bg-white p-2 object-contain shrink-0" style={{ width: 168, height: 168 }} />
+        <div className="text-center sm:text-left">
+          <h1 className="d italic leading-none m-0" style={{ fontSize: "clamp(50px, 9vw, 96px)", fontWeight: 800 }}>Challenge Guy Touya</h1>
+          <p className="text-lg mt-4 mb-7">Édition {EDITION} du tournoi du FC La Ribère, à Bordes. Choisissez votre catégorie.</p>
+          <div className="grid grid-cols-2 gap-4 max-w-md mx-auto sm:mx-0">
+            {["U11", "U13"].map((c) => (
+              <button key={c} onClick={() => onSelect(c)} style={vars(c)}
+                className="bg-white t-bar rounded-xl px-4 py-4 flex items-center justify-center gap-3 border-b-8 l">
+                <Trophy size={28} /> <span className="d text-4xl">{c}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
+    </div>
+    <section className="max-w-5xl mx-auto px-4 mt-12">
+      <h2 className="d text-2xl t-dark mb-3">Ils soutiennent le tournoi</h2>
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        {SPONSORS.map((s) => (
+          <button key={s.name} onClick={() => onSponsor(s)} aria-label={`Partenaire ${s.name}`}
+            className="bg-white border border-slate-200 rounded-xl h-28 p-3 flex items-center justify-center">
+            <img src={s.img} alt="" className="object-contain w-full h-full" />
+          </button>
+        ))}
+      </div>
+    </section>
+    <SponsorRail onSelect={onSponsor} />
+  </div>
+);
+
+export default function App() {
+  const [category, setCategory] = useState(null);
+  const [user, setUser] = useState(null);
+  // Admin = connecté avec un vrai compte. Les règles Firestore vérifient ce compte.
+  const isAdmin = Boolean(user && !user.isAnonymous);
+  const [sponsor, setSponsor] = useState(null);
+
+  useEffect(() => {
+    auth
+      .authStateReady()
+      .then(() => auth.currentUser || signInAnonymously(auth))
+      .catch((e) => console.error("Connexion :", e));
+    return onAuthStateChanged(auth, setUser);
+  }, []);
+  useEffect(() => {
+    document.title = `Challenge Guy Touya ${EDITION}${category ? " - " + category : ""}`;
+    window.scrollTo(0, 0);
+  }, [category]);
+
+  return (
+    <>
+      <style>{CSS}</style>
+      {category ? (
+        <Tournament key={category} id={category} user={user} isAdmin={isAdmin}
+          onLeave={() => setCategory(null)} onSwitch={() => setCategory(category === "U11" ? "U13" : "U11")} onSponsor={setSponsor} />
+      ) : (
+        <Home onSelect={setCategory} onSponsor={setSponsor} />
+      )}
+      <SponsorModal sponsor={sponsor} onClose={() => setSponsor(null)} />
+      {IS_TEST && (
+        <div className="fixed bottom-20 left-2 z-50 bg-amber-300 text-black text-xs font-bold rounded px-2 py-1">VERSION DE TEST</div>
+      )}
+    </>
   );
 }
