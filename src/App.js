@@ -441,6 +441,7 @@ const TeamEditor = ({ team, onSave }) => {
 const LoginModal = ({ onClose }) => {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
+  const [visible, setVisible] = useState(false);
   const [error, setError] = useState(false);
   const submit = async (e) => {
     e.preventDefault();
@@ -461,8 +462,12 @@ const LoginModal = ({ onClose }) => {
         </label>
         <label className="block text-sm font-semibold">
           Mot de passe
-          <input type="password" autoComplete="current-password" value={code} onChange={(e) => { setCode(e.target.value); setError(false); }}
+          <input type={visible ? "text" : "password"} autoComplete="current-password" value={code} onChange={(e) => { setCode(e.target.value); setError(false); }}
             className="mt-1 w-full border border-slate-300 rounded-lg px-3 py-2.5" />
+        </label>
+        <label className="flex items-center gap-2 text-sm font-semibold mt-3">
+          <input type="checkbox" checked={visible} onChange={(e) => setVisible(e.target.checked)} className="h-5 w-5" />
+          Afficher le mot de passe
         </label>
         {error && <p className="text-red-700 text-sm font-semibold mt-2">Connexion refusée : vérifiez l'e-mail et le mot de passe.</p>}
         <div className="flex justify-end gap-3 mt-5">
