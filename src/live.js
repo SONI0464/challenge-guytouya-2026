@@ -190,7 +190,7 @@ export const formOf = (matches, stage) => {
   });
   return form;
 };
-const LOOK = { V: "b-bar text-white", N: "b-soft t-dark", D: "bg-white text-slate-600 border border-slate-300" };
+const LOOK = { V: "b-bar text-white", N: "bg-[#FFC44D] text-[#4A2C00]", D: "bg-[#D42A2A] text-white" };
 export const Form = ({ list = [] }) => (
   <span className="flex gap-1">
     {list.map((r, i) => (
