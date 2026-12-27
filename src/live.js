@@ -22,6 +22,19 @@ export const LIVE_CSS = `
 @keyframes turn{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){.in-l,.in-r,.in-p,.in-u,.beat,.float,.dot,.turn{animation:none}.lift,.roll,.roll svg{transition:none}}`;
 
+// Logos officiels des clubs (site de la FFF), reconnus d'après le nom de l'équipe
+const CLUBS = [
+  [/coteaux/, 561145], [/euskadi/, 564639], [/asmur|mazeres/, 524114], [/gelos/, 513185],
+  [/nay f/, 548286], [/\bnay\b/, 540446], [/fameb|morlaas/, 581319], [/fcvo|vallee de l.ousse/, 525410],
+  [/haut bearn/, 534829], [/\bgan\b|gantois/, 533039], [/taron/, 537723], [/fc ?3 ?a\b/, 552644],
+  [/coeur d[ue] bearn/, 565272], [/enclaves/, 560635], [/pontacq/, 532157], [/esman/, 550698], [/^uj\b|jurancon/, 505876],
+];
+export const clubLogo = (name = "") => {
+  const key = name.toLowerCase().replace(/œ/g, "oe").normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+  const club = CLUBS.find(([re]) => re.test(key));
+  return club ? `https://cdn-transverse.azureedge.net/phlogos/BC${club[1]}.jpg` : "";
+};
+
 // Dans les cartes : logos qui arrivent des côtés, scores qui sautent, barres qui grandissent
 const MOVES = {
   left: [{ transform: "translateX(-70px)", opacity: 0 }, { transform: "none", opacity: 1 }],
@@ -154,7 +167,7 @@ export const Band = ({ title, page, t, Logo }) => {
   if (page === "stats")
     places = t.scorers.slice(0, 3).map((s) => ({ rank: s.rank, top: <Shirt num={s.num} />, name: `${s.goals} but${s.goals > 1 ? "s" : ""}`, detail: s.team.name }));
   if (page === "finals" && t.ranking[0])
-    places = t.ranking.slice(0, 3).filter(Boolean).map((id, i) => ({ rank: i + 1, top: <Logo team={t.teams[id]} size={62} />, name: t.teams[id].name }));
+    places = t.ranking.slice(0, 3).filter(Boolean).map((id, i) => ({ rank: i + 1, top: <span className="block bg-white rounded-2xl p-1.5"><Logo team={t.teams[id]} size={60} /></span>, name: t.teams[id].name }));
   const small = page === "rules" || page === "admin";
   return (
     <div className="b-bar text-white relative overflow-hidden">
