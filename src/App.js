@@ -1,13 +1,17 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowRight, CalendarDays, ChevronLeft, Cloud, FileText, GitMerge, ListOrdered, Loader2,
+  ArrowRight, CalendarDays, ChevronLeft, Cloud, FileText, GitMerge, ListOrdered, Loader2, Medal,
   Lock, Shield, Target, Trophy, Unlock, Users, X,
 } from "lucide-react";
+import "./styles.css";
 import { initializeApp } from "firebase/app";
 import {
-  getAuth, onAuthStateChanged, signInAnonymously, signInWithEmailAndPassword, signOut,
+  browserLocalPersistence, browserSessionPersistence, indexedDBLocalPersistence, initializeAuth,
+  onAuthStateChanged, signInWithEmailAndPassword, signOut,
 } from "firebase/auth";
-import { doc, FieldPath, getFirestore, onSnapshot, setDoc } from "firebase/firestore";
+import {
+  doc, FieldPath, initializeFirestore, onSnapshot, persistentLocalCache, persistentMultipleTabManager, setDoc,
+} from "firebase/firestore";
 import { buildTournament, CLUB_LOGO, PITCHES, scorerEntries, scorerTotal } from "./tournament";
 import { Confetti, GoalBanner, HeroMatch, Num, useFlip, useGoals, useReveal } from "./motion";
 import { Band, Bar, clubLogo, Form, formOf, LIVE_CSS, nextMatches, useEntrances } from "./live";
@@ -20,8 +24,13 @@ const app = initializeApp({
   messagingSenderId: "143466489536",
   appId: "1:143466489536:web:4b035edd0da24a0e6eef25",
 });
-const auth = getAuth(app);
-const db = getFirestore(app);
+const auth = initializeAuth(app, {
+  persistence: [indexedDBLocalPersistence, browserLocalPersistence, browserSessionPersistence],
+});
+// Les derniers scores restent dans le téléphone : affichage immédiat, même avec peu de réseau
+const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+});
 
 // --- RÉGLAGES ---
 const EDITION = 2027;
@@ -66,7 +75,6 @@ const vars = (id) =>
   Object.fromEntries(Object.entries(THEMES[id]).map(([k, v]) => [`--${k}`, v]));
 
 const CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 body{margin:0;background:#FBF9FC;color:#2A2A2E;font-family:Inter,system-ui,sans-serif}
 .d{font-weight:800;letter-spacing:-.025em}
 .n{font-variant-numeric:tabular-nums}
@@ -456,19 +464,23 @@ const RankCard = ({ title, hint, icon, rows, empty, second, render }) => {
 };
 
 const FinalRanking = ({ ranking, teams }) => {
-  const rows = ranking.map((id, i) => id && { id, rank: i + 1 }).filter(Boolean);
+  // Toutes les places sont affichées, et se remplissent au fil des matchs de classement
+  const rows = Object.keys(teams).map((_, i) => ({ id: ranking[i], rank: i + 1 }));
+  const half = Math.ceil(rows.length / 2);
   const list = useRef(null);
   useFlip(list);
-  return rows.length > 0 && (
+  return (
     <section className="bg-white rounded-2xl border border-[#ECE4F1] overflow-hidden mb-10" data-r="">
       <header className="b-dark text-white px-4 py-3">
-        <h3 className="d text-lg flex items-center gap-2"><Trophy size={22} /> Classement final</h3>
+        <h3 className="d text-lg flex items-center gap-2"><Trophy size={22} /> De la 1re à la {rows.length}e place</h3>
+        <p className="text-sm">Chaque place s'affiche dès que son match est joué</p>
       </header>
-      <ol ref={list} className="grid sm:grid-cols-2">
+      <ol ref={list} className="grid sm:grid-flow-col sm:grid-cols-2" style={{ gridTemplateRows: `repeat(${half}, auto)` }}>
         {rows.map((r) => (
-          <li key={r.id} data-flip={r.id} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 ${r.rank <= 3 ? "b-soft font-bold" : "font-semibold"}`}>
+          <li key={r.rank} className={`flex items-center gap-3 px-4 py-2.5 border-b border-slate-100 ${r.id && r.rank <= 3 ? "b-soft font-bold" : "font-semibold"}`}>
             <span className="d n w-8 text-xl t-bar">{r.rank}</span>
-            <Logo team={teams[r.id]} size={30} /> {teams[r.id].name}
+            {r.id ? <><Logo team={teams[r.id]} size={34} /> {teams[r.id].name}</>
+              : <><span className="h-[34px] w-[34px] rounded-full border-2 border-dashed border-slate-300" /> <span className="text-slate-500 font-medium">À déterminer</span></>}
           </li>
         ))}
       </ol>
@@ -540,12 +552,17 @@ const LoginModal = ({ onClose }) => {
   );
 };
 
-const leaveAdmin = () => signOut(auth).then(() => signInAnonymously(auth));
+const leaveAdmin = () => signOut(auth);
+
+const NO_DATA = {};
 
 // --- UNE CATÉGORIE ---
 // Ce composant est recréé à chaque changement de catégorie : aucune donnée n'est partagée.
 const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
-  const [data, setData] = useState(null);
+  const [stored, setData] = useState(null);
+  const [live, setLive] = useState(false);
+  const [slow, setSlow] = useState(false);
+  const data = stored || (slow ? NO_DATA : null);
   const [failed, setFailed] = useState("");
   const [saving, setSaving] = useState(false);
   const [tab, setTab] = useState("pools");
@@ -556,13 +573,20 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
   const ref = useMemo(() => doc(db, "artifacts", DATA_ID, "public", "data", "tournament", `main_${id}`), [id]);
 
   useEffect(() => {
-    if (!user) return undefined;
-    return onSnapshot(
+    // Pas de connexion pour lire : les poules s'affichent au plus tard après 3 secondes
+    const timer = setTimeout(() => setSlow(true), 3000);
+    const stop = onSnapshot(
       ref,
-      (snap) => { setData(snap.data() || {}); setFailed(""); },
+      { includeMetadataChanges: true },
+      (snap) => {
+        const fresh = !snap.metadata.fromCache;
+        if (snap.exists() || fresh) setData(snap.data() || {});
+        if (fresh) { setLive(true); setFailed(""); }
+      },
       () => setFailed("Lecture impossible : vérifiez la connexion.")
     );
-  }, [user, ref]);
+    return () => { clearTimeout(timer); stop(); };
+  }, [ref]);
 
   useEffect(() => {
     if (!splash) return undefined;
@@ -575,6 +599,7 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
   // Chaque match est enregistré seul : plusieurs personnes peuvent saisir en même temps
   const write = async (values, fields) => {
     if (!user || !isAdmin) return;
+    if (!stored) { setFailed("Les scores ne sont pas encore chargés : patientez avant de saisir."); return; }
     setSaving(true);
     try {
       await setDoc(ref, { category: id, ...values }, { mergeFields: ["category", ...fields] });
@@ -600,6 +625,7 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
     ["pools", "Poules", ListOrdered],
     ["matches", "Matchs", CalendarDays],
     ["finals", "Phases finales", GitMerge],
+    ["ranking", "Classement final", Medal],
     ["stats", "Stats et buteurs", Target],
     ["rules", "Règlement", FileText],
     ...(isAdmin ? [["admin", "Admin", Users]] : []),
@@ -613,10 +639,10 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
   useReveal(main, [active], Boolean(data) && !splash);
   useEntrances(main, [active], Boolean(data) && !splash);
   const next = useMemo(() => new Set(nextMatches(t.matches).map((m) => m.id)), [t]);
-  const goal = useGoals(t.matches, t.teams, Boolean(data));
+  const goal = useGoals(t.matches, t.teams, live);
   const card = { teams: t.teams, isAdmin, save, saveEdit, next };
   const heads = {
-    pools: ["Classement", `des poules ${id}`], matches: ["Matchs", `de poules ${id}`], finals: ["Phases", `finales ${id}`],
+    pools: ["Classement", `des poules ${id}`], matches: ["Matchs", `de poules ${id}`], finals: ["Phases", `finales ${id}`], ranking: ["Classement", `final ${id}`],
     stats: ["Stats et", `buteurs ${id}`], rules: ["Règlement"], admin: [`Équipes ${id}`],
   };
   // La pastille blanche glisse vers l'onglet choisi
@@ -668,7 +694,7 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
         </div>
       </header>
 
-      {data && <Band key={`${active}-${Boolean(splash)}`} title={heads[active]} page={active} t={t} Logo={Logo} />}
+      {data && <Band key={`${active}-${Boolean(splash)}`} title={heads[active]} page={active === "ranking" ? "finals" : active} t={t} Logo={Logo} />}
 
       <main ref={main} className="max-w-5xl mx-auto px-4 pt-7">
         {isAdmin && (
@@ -678,6 +704,11 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
           </p>
         )}
         {failed && <p role="alert" className="bg-red-50 border border-red-300 text-red-800 rounded-lg px-4 py-3 mb-6 font-semibold">{failed}</p>}
+        {slow && !live && !failed && (
+          <p role="status" className="flex items-center gap-2 bg-[#FFF3D6] text-[#4A2C00] rounded-2xl px-4 py-3 mb-6 font-semibold">
+            <Loader2 className="animate-spin shrink-0" size={18} /> Réseau faible : {stored ? "derniers scores connus affichés, mise à jour en cours." : "les scores arrivent."}
+          </p>
+        )}
         {!data && !failed ? (
           <p className="flex items-center gap-2 text-slate-700"><Loader2 className="animate-spin" size={18} /> Chargement de la catégorie {id}</p>
         ) : (
@@ -711,8 +742,13 @@ const Tournament = ({ id, user, isAdmin, onLeave, onSwitch, onSponsor }) => {
             {active === "finals" && (
               <>
                 {t.ranking[0] && !splash && <Confetti />}
-                <FinalRanking ranking={t.ranking} teams={t.teams} />
                 {stages.map((s) => <MatchGroup key={s} title={s} matches={stage(s)} {...card} />)}
+              </>
+            )}
+            {active === "ranking" && (
+              <>
+                {t.ranking[0] && !splash && <Confetti />}
+                <FinalRanking ranking={t.ranking} teams={t.teams} />
               </>
             )}
             {active === "stats" && (
@@ -848,10 +884,6 @@ export default function App() {
   const [sponsor, setSponsor] = useState(null);
 
   useEffect(() => {
-    auth
-      .authStateReady()
-      .then(() => auth.currentUser || signInAnonymously(auth))
-      .catch((e) => console.error("Connexion :", e));
     return onAuthStateChanged(auth, setUser);
   }, []);
   useEffect(() => {
