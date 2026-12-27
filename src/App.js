@@ -10,7 +10,7 @@ import {
 import { doc, FieldPath, getFirestore, onSnapshot, setDoc } from "firebase/firestore";
 import { buildTournament, CLUB_LOGO, PITCHES, scorerEntries, scorerTotal } from "./tournament";
 import { Confetti, GoalBanner, HeroMatch, Num, useFlip, useGoals, useReveal } from "./motion";
-import { Band, Bar, Form, formOf, LIVE_CSS, nextMatches, useEntrances } from "./live";
+import { Band, Bar, clubLogo, Form, formOf, LIVE_CSS, nextMatches, useEntrances } from "./live";
 
 const app = initializeApp({
   apiKey: "AIzaSyBu7CLCQKuXHpidQmeTsPC4ms7xOJxEA8Y",
@@ -117,11 +117,12 @@ const Modal = ({ title, onClose, children }) => (
 
 const Logo = ({ team, size = 32 }) => {
   const [broken, setBroken] = useState(false);
-  useEffect(() => setBroken(false), [team?.logo]);
+  const src = team?.logo || clubLogo(team?.name);
+  useEffect(() => setBroken(false), [src]);
   const box = { width: size, height: size };
-  if (team?.logo && !broken)
+  if (src && !broken)
     return (
-      <img src={team.logo} alt="" style={box} className="object-contain shrink-0"
+      <img src={src} alt="" style={box} className="object-contain shrink-0"
         referrerPolicy="no-referrer" onError={() => setBroken(true)} />
     );
   const initials = (team?.name || "?").split(/[\s/]+/).map((w) => w[0]).join("").slice(0, 2);
